@@ -23,6 +23,8 @@ export interface FeedRow {
   display_name: string | null;
   avatar_url: string | null;
   image_path: string | null;
+  /** 'pending' until the watermark worker has published the stamped photo. */
+  image_status: 'pending' | 'ready' | 'failed' | null;
   caption: string | null;
   liveness_prompt: string | null;
   is_verified: boolean | null;

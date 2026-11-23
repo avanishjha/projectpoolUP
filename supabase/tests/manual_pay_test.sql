@@ -127,7 +127,7 @@ begin
   if v_fp = 99 then raise notice 'PASS: fines_paid recorded ₹99';
   else raise exception 'FAIL: fines_paid=%', v_fp; end if;
 
-  r := public.submit_check_in('d4007001-0000-4000-a000-00000000700a','p/u/unblocked.jpg');
+  r := public.submit_check_in('d4007001-0000-4000-a000-00000000700a','d4007001-0000-4000-a000-00000000700a/d4000000-0000-4000-a000-000000000001/unblocked.jpg');
   if (r->>'ok')::boolean then raise notice 'PASS: check-in works again — the user is fully unblocked';
   else raise exception 'FAIL: still blocked: %', r; end if;
 end $$;

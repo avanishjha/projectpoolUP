@@ -68,7 +68,12 @@ to tap, and which seed login exercises the path (`123456` is the dev OTP).
   Getting this wrong fined every IST member at midnight — see flow guide §6.
 - **The client never asserts anything that costs money.** The liveness prompt
   is server-issued and persisted; the device clock is recorded as evidence and
-  is never a gate.
+  is never a gate; the published check-in photo is written by the watermark
+  worker alone — members have no write access to the `check-ins` bucket.
+- **Workers are never on the critical path.** The CRON writes fines and the
+  charger collects them; `submit_check_in` counts the day and the watermark
+  worker stamps the photo. If a worker is down, the thing that costs money has
+  already happened correctly and the worker retries.
 - Clean Architecture, SOLID, feature-first folders, atomic UI, strict TS.
   No God components, no duplicated logic, no huge files.
 
@@ -87,7 +92,7 @@ to tap, and which seed login exercises the path (`123456` is the dev OTP).
 - **Before any live provider:** revoke `simulate_payment` from `authenticated`, configure the
   heartbeat URLs (runbook §4), and set `requires_pre_debit_notice`.
 - Anything touching money gets an assertion harness in `supabase/tests/`, run twice to prove
-  idempotency. `pnpm test:db` runs all of them twice; there are 248 assertions — keep them green.
+  idempotency. `pnpm test:db` runs all of them twice; there are 262 assertions — keep them green. Storage policies and Edge Functions cannot be asserted from SQL — `pnpm test:pipeline` covers those over HTTP.
 
 ## Design is a core feature
 Reference feel: Apple Liquid Glass × Linear/Revolut restraint × Snapchat

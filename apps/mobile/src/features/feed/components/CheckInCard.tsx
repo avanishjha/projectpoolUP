@@ -76,7 +76,25 @@ export function CheckInCard({
 
       {/* Photo */}
       <View style={{ aspectRatio: 1, backgroundColor: theme.glassSurface }}>
-        {isPending ? (
+        {row.image_status === 'pending' ? (
+          // The check-in already counted; only the stamp is outstanding.
+          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.xs }}>
+            <ActivityIndicator color={theme.textMuted} />
+            <Text variant="footnote" color="muted">
+              Stamping the photo…
+            </Text>
+          </View>
+        ) : row.image_status === 'failed' ? (
+          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+            <Text style={{ fontSize: 28, lineHeight: 34 }}>📷</Text>
+            <Text variant="footnote" color="muted">
+              Photo could not be processed
+            </Text>
+            <Text variant="caption" color="muted">
+              The day still counts.
+            </Text>
+          </View>
+        ) : isPending ? (
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
             <ActivityIndicator color={theme.textMuted} />
           </View>

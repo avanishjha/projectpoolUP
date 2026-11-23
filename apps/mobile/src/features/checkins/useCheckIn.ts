@@ -15,6 +15,7 @@ export interface TodayCheckIn {
   checked_in: boolean;
   check_in_id: string | null;
   image_path: string | null;
+  image_status: 'pending' | 'ready' | 'failed' | null;
   caption: string | null;
   created_at: string | null;
 }
@@ -107,17 +108,19 @@ export function useSubmitCheckIn() {
     mutationFn: async (args: SubmitArgs): Promise<SubmitResult> => {
       const path = checkInPath(args.poolId, args.userId);
 
-      // Upload bytes (base64 → Uint8Array; RN's Blob path uploads 0 bytes).
+      // The photo goes to the RAW bucket, which nobody else can read. The
+      // stamped copy in `check-ins` is written by the watermark worker and
+      // by nothing else — members have no write access to it at all.
       const bytes = Uint8Array.from(atob(args.base64), (c) => c.charCodeAt(0));
       if (bytes.byteLength === 0) throw new Error('empty_image');
       const { error: upErr } = await supabase.storage
-        .from('check-ins')
+        .from('check-ins-raw')
         .upload(path, bytes.buffer, { contentType: 'image/jpeg', upsert: true });
       if (upErr) throw new Error(upErr.message);
 
       const { data, error } = await supabase.rpc('submit_check_in', {
         p_pool_id: args.poolId,
-        p_image_path: path,
+        p_raw_path: path,
         p_caption: args.caption.trim() || null,
         p_blur_score: args.blurScore,
         p_client_captured_at: args.capturedAt.toISOString(),
@@ -133,6 +136,14 @@ export function useSubmitCheckIn() {
         pool_name?: string;
       };
       if (!result.ok) throw new Error(result.error ?? 'unknown');
+
+      // Ask the worker to stamp it now, so the photo is usually ready before
+      // the success screen settles. Deliberately not awaited for success: the
+      // day has ALREADY counted, and a worker that is down must never turn a
+      // completed check-in into an error. The sweeper retries either way.
+      void supabase.functions
+        .invoke('watermark-check-in', { body: { check_in_id: result.check_in_id } })
+        .catch(() => undefined);
 
       return {
         checkInId: result.check_in_id!,

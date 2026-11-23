@@ -1,4 +1,4 @@
-import { Modal, Pressable, View } from 'react-native';
+import { Modal, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { radii, screenX, space } from '../tokens';
 import { useTheme } from '../theme/ThemeContext';
@@ -44,19 +44,18 @@ export function ConfirmSheet({
 
   return (
     <Modal visible={visible} animationType="fade" transparent onRequestClose={onCancel}>
-      <Pressable
-        onPress={loading ? undefined : onCancel}
-        accessibilityRole="button"
-        accessibilityLabel={cancelLabel}
-        style={{
-          flex: 1,
-          backgroundColor: 'rgba(0,0,0,0.6)',
-          justifyContent: 'flex-end',
-        }}
-      >
-        {/* Swallows taps so the sheet itself never dismisses. */}
+      <View style={{ flex: 1, justifyContent: 'flex-end' }}>
         <Pressable
-          onPress={() => {}}
+          onPress={loading ? undefined : onCancel}
+          accessibilityRole="button"
+          accessibilityLabel={cancelLabel}
+          style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.6)' }]}
+        />
+
+        {/* A sibling, and it swallows its own touches so a tap inside the
+            sheet never reaches the backdrop beneath it. */}
+        <View
+          onStartShouldSetResponder={() => true}
           style={{
             backgroundColor: theme.raised,
             borderTopLeftRadius: 26,
@@ -105,8 +104,8 @@ export function ConfirmSheet({
               />
             </View>
           </View>
-        </Pressable>
-      </Pressable>
+        </View>
+      </View>
     </Modal>
   );
 }

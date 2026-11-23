@@ -45,14 +45,18 @@ export function ChoiceSheet<T extends string>({
 
   return (
     <Modal visible={visible} animationType="fade" transparent onRequestClose={onCancel}>
-      <Pressable
-        onPress={onCancel}
-        accessibilityRole="button"
-        accessibilityLabel={cancelLabel}
-        style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' }}
-      >
+      <View style={{ flex: 1, justifyContent: 'flex-end' }}>
         <Pressable
-          onPress={() => {}}
+          onPress={onCancel}
+          accessibilityRole="button"
+          accessibilityLabel={cancelLabel}
+          style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.6)' }]}
+        />
+
+        {/* A sibling, and it swallows its own touches so a tap inside the
+            sheet never reaches the backdrop beneath it. */}
+        <View
+          onStartShouldSetResponder={() => true}
           style={{
             backgroundColor: theme.raised,
             borderTopLeftRadius: 26,
@@ -115,8 +119,8 @@ export function ChoiceSheet<T extends string>({
             }}
             style={{ marginTop: space.sm }}
           />
-        </Pressable>
-      </Pressable>
+        </View>
+      </View>
     </Modal>
   );
 }

@@ -9,7 +9,7 @@ the same commit — a new section under §3, a new row in §2, and a new walkthr
 in §4. A feature that is not in here is not finished. If a flow changes shape,
 the old text is rewritten, not appended to.
 
-Last updated: 2026-11-23 · after **F11.1 Anti-cheat pass 1: server truth** (migration 0034).
+Last updated: 2026-11-23 · after **F11.1 Anti-cheat** — pass 1 server truth (0034) and pass 2 the watermark pipeline (0035, 0036).
 
 ---
 
@@ -87,6 +87,7 @@ Every seed number takes the dev OTP **`123456`**.
 | Wallet | Statement, positions, ledger | `app/(tabs)/wallet.tsx` | §4.10 |
 | Moderation | Queue, disputes, verdicts, suspensions | `app/admin/moderation.tsx`, `FlaggedCard` | §4.11 |
 | Anti-cheat | Server-issued liveness challenge, deadline/window truth, rate limits | `check_in_challenge`, `submit_check_in` | §4.12 |
+| Watermark | Server-stamped photo, raw hash, server-side blur, duplicate detection | `watermark-check-in` Edge Function | §4.13 |
 
 Counts as of this writing: **36 scope items done, 7 partial, 39 open**
 (`docs/00-implementation-scope.md` is the authority).
@@ -142,7 +143,33 @@ A check-in used to be largely what the device said it was. Now:
   `check_in_submissions` counts submissions, so replacements are capped per
   day and submissions capped per hour across every pool.
 
-### 3.4 Moderation, end to end (F11.3)
+### 3.4 What a published photo is (F11.1 pass 2)
+
+```
+client → check-ins-raw/{pool}/{user}/{file}   private; only you can read your own
+       → submit_check_in(p_raw_path)          the day counts from HERE
+       → watermark-check-in Edge Function     stamp, hash, measure, publish
+       → check-ins/{pool}/{user}/{file}       the only object other members see
+```
+
+- **Members cannot write the published bucket at all.** Stamping would be
+  pointless if anyone could PUT unstamped bytes at the path the feed reads, so
+  the old insert/update policies on `check-ins` are gone; the worker's service
+  role writes it and nothing else does.
+- **The hash is of the RAW bytes.** Hashing the stamped output would be
+  useless — the stamp embeds a timestamp, so every output differs. Byte-identical
+  raw bytes are proof of reuse, and that goes in front of a moderator with
+  reason `duplicate_image` without anyone having to report it.
+- **Blur is now measured on the server** — a real Laplacian variance, mapped
+  through `1/(1 + v/100)` so it is anchored on the conventional "variance
+  under 100 is blurry" threshold. The 0..1 score is a calibration; the raw
+  variance is the measurement, and that is what a moderator should argue with.
+- **The worker is never on the critical path.** The check-in counted when the
+  RPC returned. If the worker is down the photo shows as *Stamping the photo…*,
+  the sweeper retries every two minutes, and after five attempts it says so
+  while the day still counts. Nobody is ever fined for an outage.
+
+### 3.5 Moderation, end to end (F11.3)
 
 1. Three members report a check-in. The existing trigger sets
    `is_verified = false` and it disappears from the feed as *Under review*.
@@ -233,6 +260,18 @@ And prove the engine closes the right day:
 docker exec -i supabase_db_CONQR psql -U postgres -d postgres -c "select name, public.pool_closing_day(id) as closing, public.pool_deadline_at(id, (now() at time zone timezone)::date) as todays_deadline from public.pools where status='active';"
 ```
 
+### 4.13 The watermark, seen
+Check in from the app, then pull the published photo and look at it — it should
+carry the pool, the pool-local date, the server's time and your handle burned
+into the bottom:
+
+```bash
+docker exec -i supabase_db_CONQR psql -U postgres -d postgres -c "select image_status, substring(image_sha256,1,12) as sha, blur_score, watermarked_at, duplicate_of from public.check_ins order by server_received_at desc limit 5;"
+```
+
+While it is still being stamped the feed card says *Stamping the photo…* rather
+than showing a broken image — the check-in itself already counted.
+
 ### 4.11 Moderation — the full round trip
 
 **As the accused:** log in as `9800000002` (priya) → *75 Hard Boyz*. Above the
@@ -291,7 +330,16 @@ transaction that rolls back, so it is safe against a seeded dev database and
 leaves nothing behind. A suite that asserts nothing is reported as a failure,
 not a pass.
 
-Current state: **248 assertions across 11 suites, green twice.**
+Current state: **262 assertions across 11 suites, green twice**, plus 18 HTTP
+checks in the pipeline harness.
+
+Storage policies and the Edge Function cannot be asserted from SQL, so they
+have their own harness. It needs `supabase functions serve` running and a
+freshly reset database:
+
+```bash
+pnpm test:pipeline
+```
 
 | Suite | Assertions | What it defends |
 |---|---|---|
@@ -304,8 +352,8 @@ Current state: **248 assertions across 11 suites, green twice.**
 | `manual_pay_test` | 20 | customer-initiated fine payment |
 | `notifications_test` | 24 | quiet hours, caps, dedup, critical bypass |
 | `wallet_test` | 21 | statement maths, positions, ledger filters |
-| `moderation_test` | 33 | the whole of §3.4, including both verdicts |
-| `anti_cheat_test` | 32 | §3.3 — including the midnight-fine bug in §6 |
+| `moderation_test` | 33 | the whole of §3.5, including both verdicts |
+| `anti_cheat_test` | 46 | §3.3 and §3.4 — including the midnight-fine bug in §6 |
 
 To run one suite while working on it:
 

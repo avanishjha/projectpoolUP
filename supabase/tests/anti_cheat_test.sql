@@ -210,7 +210,7 @@ declare
   v_skew integer;
   v_srv timestamptz;
 begin
-  r := public.submit_check_in(v_pool, 'ac007001/a01/day.jpg', 'morning', 0.11, now());
+  r := public.submit_check_in(v_pool, 'ac007001-0000-4000-a000-00000000700a/ac000000-0000-4000-a000-000000000a01/day.jpg', 'morning', 0.11, now());
   if (r->>'ok')::boolean then raise notice 'PASS: an in-window check-in is accepted';
   else raise exception 'FAIL: %', r; end if;
 
@@ -241,7 +241,7 @@ begin
   -- Half the phones in the world have a clock that is minutes out. Refusing
   -- would cost an innocent member the day and the fine with it.
   r := public.submit_check_in('ac007001-0000-4000-a000-00000000700a',
-        'ac007001/a01/skewed.jpg', 'clock is wrong', 0.10, now() + interval '3 hours');
+        'ac007001-0000-4000-a000-00000000700a/ac000000-0000-4000-a000-000000000a01/skewed.jpg', 'clock is wrong', 0.10, now() + interval '3 hours');
   if (r->>'ok')::boolean then raise notice 'PASS: a skewed clock still checks in';
   else raise exception 'FAIL: refused an honest member over their clock: %', r; end if;
 
@@ -262,7 +262,7 @@ begin
   -- Two replacements are already spent (TEST 6 created it, TEST 7 replaced it).
   for i in 1..(v_cap + 2) loop
     v_last := public.submit_check_in('ac007001-0000-4000-a000-00000000700a',
-                'ac007001/a01/again' || i || '.jpg', null, 0.10, now());
+                'ac007001-0000-4000-a000-00000000700a/ac000000-0000-4000-a000-000000000a01/again' || i || '.jpg', null, 0.10, now());
     exit when not (v_last->>'ok')::boolean;
   end loop;
 
@@ -289,7 +289,7 @@ begin
   from generate_series(1, v_cap);
 
   r := public.submit_check_in('ac007001-0000-4000-a000-00000000700a',
-        'ac007001/a01/spam.jpg', null, 0.10, now());
+        'ac007001-0000-4000-a000-00000000700a/ac000000-0000-4000-a000-000000000a01/spam.jpg', null, 0.10, now());
   if r->>'error' = 'rate_limited'
     then raise notice 'PASS: refused once over % submissions an hour', v_cap;
     else raise exception 'FAIL: %', r; end if;
@@ -314,14 +314,14 @@ begin
 
   -- At exactly the start hour the window is open (the bound is inclusive).
   update public.pools set check_in_window_start = v_hour where id = v_pool;
-  r := public.submit_check_in(v_pool, 'ac007001/a01/boundary.jpg', null, 0.10, now());
+  r := public.submit_check_in(v_pool, 'ac007001-0000-4000-a000-00000000700a/ac000000-0000-4000-a000-000000000a01/boundary.jpg', null, 0.10, now());
   if (r->>'ok')::boolean
     then raise notice 'PASS: the window is open at exactly its start hour';
     else raise exception 'FAIL: refused on the boundary: %', r; end if;
 
   if v_hour <= 22 then
     update public.pools set check_in_window_start = v_hour + 1 where id = v_pool;
-    r := public.submit_check_in(v_pool, 'ac007001/a01/early.jpg', null, 0.10, now());
+    r := public.submit_check_in(v_pool, 'ac007001-0000-4000-a000-00000000700a/ac000000-0000-4000-a000-000000000a01/early.jpg', null, 0.10, now());
     if r->>'error' = 'window_not_open'
       then raise notice 'PASS: refused before the window opens';
       else raise exception 'FAIL: %', r; end if;
@@ -329,7 +329,7 @@ begin
     -- At 23:00 UTC no start hour can be later, so every window is open by
     -- construction. Assert that instead of skipping silently.
     update public.pools set check_in_window_start = 0 where id = v_pool;
-    r := public.submit_check_in(v_pool, 'ac007001/a01/late.jpg', null, 0.10, now());
+    r := public.submit_check_in(v_pool, 'ac007001-0000-4000-a000-00000000700a/ac000000-0000-4000-a000-000000000a01/late.jpg', null, 0.10, now());
     if (r->>'ok')::boolean
       then raise notice 'PASS: at 23:00 UTC every window is open by construction';
       else raise exception 'FAIL: %', r; end if;
@@ -354,7 +354,7 @@ begin
   update public.pools set check_in_deadline_utc = 0 where id = v_pool;
 
   if now() >= public.pool_deadline_at(v_pool, (now() at time zone 'Asia/Kolkata')::date) then
-    r := public.submit_check_in(v_pool, 'ac007001/a01/late.jpg', null, 0.10, now());
+    r := public.submit_check_in(v_pool, 'ac007001-0000-4000-a000-00000000700a/ac000000-0000-4000-a000-000000000a01/late.jpg', null, 0.10, now());
     if r->>'error' = 'deadline_passed'
       then raise notice 'PASS: refused after the deadline instant';
       else raise exception 'FAIL: %', r; end if;
@@ -380,7 +380,7 @@ begin
   update public.pool_members set last_processed_date = v_today
     where pool_id = v_pool and user_id = v_u;
 
-  r := public.submit_check_in(v_pool, 'ac007001/b01/after.jpg', null, 0.10, now());
+  r := public.submit_check_in(v_pool, 'ac007001-0000-4000-a000-00000000700a/ac000000-0000-4000-a000-000000000b01/after.jpg', null, 0.10, now());
   if r->>'error' = 'day_already_judged'
     then raise notice 'PASS: refused — the feed can never contradict the ledger';
     else raise exception 'FAIL: %', r; end if;
@@ -428,4 +428,154 @@ begin
     else raise exception 'FAIL: only % of the 3 evidence columns', v_cols; end if;
 end $$;
 
+
+\echo '=== TEST 15: a submission starts unpublished, pointing at the raw object ==='
+reset role;
+select set_config('request.jwt.claims','{"sub":"ac000000-0000-4000-a000-000000000a01","role":"authenticated"}',true);
+do $$
+declare
+  r jsonb;
+  v_pool uuid := 'ac007001-0000-4000-a000-00000000700a';
+  v_ci public.check_ins%rowtype;
+begin
+  update public.check_ins set replacement_count = 0
+   where pool_id = v_pool and user_id = 'ac000000-0000-4000-a000-000000000a01';
+
+  r := public.submit_check_in(
+    v_pool,
+    'ac007001-0000-4000-a000-00000000700a/ac000000-0000-4000-a000-000000000a01/shot.jpg',
+    'raw path', 0.4, now());
+  if (r->>'ok')::boolean and r->>'image_status' = 'pending'
+    then raise notice 'PASS: accepted, and unpublished until the worker stamps it';
+    else raise exception 'FAIL: %', r; end if;
+
+  select * into v_ci from public.check_ins where id = (r->>'check_in_id')::uuid;
+  if v_ci.raw_path is not null and v_ci.image_sha256 is null and v_ci.watermarked_at is null
+    then raise notice 'PASS: raw recorded, nothing vouched for yet';
+    else raise exception 'FAIL: raw=% sha=%', v_ci.raw_path, v_ci.image_sha256; end if;
+end $$;
+
+\echo '=== TEST 16: a raw path outside your own folder is refused ==='
+do $$
+declare r jsonb; v_pool uuid := 'ac007001-0000-4000-a000-00000000700a';
+begin
+  r := public.submit_check_in(v_pool,
+        'ac007001-0000-4000-a000-00000000700a/ac000000-0000-4000-a000-000000000b01/theirs.jpg');
+  if r->>'error' = 'bad_raw_path'
+    then raise notice 'PASS: you cannot point your check-in at another member upload';
+    else raise exception 'FAIL: %', r; end if;
+
+  r := public.submit_check_in(v_pool, 'ac007001-0000-4000-a000-00000000700a/../escape.jpg');
+  if r->>'error' = 'bad_raw_path'
+    then raise notice 'PASS: path traversal is refused';
+    else raise exception 'FAIL: %', r; end if;
+end $$;
+
+\echo '=== TEST 17: the feed hands out no path for an unstamped photo ==='
+do $$
+declare v_path text; v_status text;
+begin
+  select f.image_path, f.image_status into v_path, v_status
+    from public.pool_feed('ac007001-0000-4000-a000-00000000700a', 40, null) f
+   where f.kind = 'check_in' and f.user_id = 'ac000000-0000-4000-a000-000000000a01'
+   limit 1;
+  if v_status = 'pending' and v_path is null
+    then raise notice 'PASS: processing, with no dead path to sign';
+    else raise exception 'FAIL: status=% path=%', v_status, v_path; end if;
+end $$;
+
+\echo '=== TEST 18: the worker completing is idempotent, and catches reuse ==='
+do $$
+declare
+  v_pool uuid := 'ac007001-0000-4000-a000-00000000700a';
+  v_a uuid; v_b uuid; r jsonb; v_ci public.check_ins%rowtype;
+begin
+  select id into v_a from public.check_ins
+   where pool_id = v_pool and user_id = 'ac000000-0000-4000-a000-000000000a01';
+
+  r := public.complete_check_in_image(v_a, 'pool/a01/shot.jpg', 'deadbeef00', 0.21);
+  if (r->>'ok')::boolean then raise notice 'PASS: the worker published it';
+  else raise exception 'FAIL: %', r; end if;
+
+  select * into v_ci from public.check_ins where id = v_a;
+  if v_ci.image_status = 'ready' and v_ci.blur_score = 0.21 and v_ci.watermarked_at is not null
+    then raise notice 'PASS: ready, carrying the blur score the SERVER measured';
+    else raise exception 'FAIL: status=% blur=%', v_ci.image_status, v_ci.blur_score; end if;
+
+  r := public.complete_check_in_image(v_a, 'pool/a01/shot.jpg', 'deadbeef00', 0.21);
+  if (r->>'already')::boolean
+    then raise notice 'PASS: replaying the worker is a no-op';
+    else raise exception 'FAIL: %', r; end if;
+
+  insert into public.check_ins (user_id, pool_id, raw_path, image_path, image_status,
+                                client_captured_at, checkin_date)
+  values ('ac000000-0000-4000-a000-000000000b01', v_pool, 'p/b01/same.jpg', 'p/b01/same.jpg',
+          'pending', now(), (now() at time zone 'Asia/Kolkata')::date)
+  returning id into v_b;
+
+  r := public.complete_check_in_image(v_b, 'pool/b01/same.jpg', 'deadbeef00', 0.2);
+  if (r->>'duplicate_of')::uuid = v_a
+    then raise notice 'PASS: byte-identical reuse is caught, and it is proof not a hint';
+    else raise exception 'FAIL: %', r; end if;
+
+  select * into v_ci from public.check_ins where id = v_b;
+  if not v_ci.is_verified
+    then raise notice 'PASS: the reuse is hidden pending a human, not auto-fined';
+    else raise exception 'FAIL: still visible'; end if;
+end $$;
+
+\echo '=== TEST 19: a failing photo never costs the day ==='
+do $$
+declare
+  v_pool uuid := 'ac007001-0000-4000-a000-00000000700a';
+  v_id uuid; r jsonb; v_ci public.check_ins%rowtype; i integer;
+begin
+  insert into public.check_ins (user_id, pool_id, raw_path, image_path, image_status,
+                                client_captured_at, checkin_date)
+  values ('ac000000-0000-4000-a000-000000000b01', v_pool, 'p/b01/bad.jpg', 'p/b01/bad.jpg',
+          'pending', now(), (now() at time zone 'Asia/Kolkata')::date - 1)
+  returning id into v_id;
+
+  for i in 1..4 loop
+    r := public.fail_check_in_image(v_id, 'decode error');
+  end loop;
+  select * into v_ci from public.check_ins where id = v_id;
+  if v_ci.image_status = 'pending'
+    then raise notice 'PASS: still retrying after 4 attempts';
+    else raise exception 'FAIL: gave up at % attempts', v_ci.process_attempts; end if;
+
+  r := public.fail_check_in_image(v_id, 'decode error');
+  select * into v_ci from public.check_ins where id = v_id;
+  if v_ci.image_status = 'failed' and v_ci.is_verified
+    then raise notice 'PASS: terminal after 5 attempts, and the check-in still counts';
+    else raise exception 'FAIL: status=% verified=%', v_ci.image_status, v_ci.is_verified; end if;
+end $$;
+
+\echo '=== TEST 20: the worker half is service-role only ==='
+do $$
+declare n integer := 0;
+begin
+  if not has_function_privilege('authenticated',
+       'public.complete_check_in_image(uuid, text, text, numeric)', 'execute') then n := n + 1; end if;
+  if not has_function_privilege('authenticated',
+       'public.fail_check_in_image(uuid, text)', 'execute') then n := n + 1; end if;
+  if not has_function_privilege('authenticated',
+       'public.pending_check_in_images(integer)', 'execute') then n := n + 1; end if;
+  if not has_function_privilege('authenticated',
+       'public.process_check_in_images(integer)', 'execute') then n := n + 1; end if;
+
+  if n = 4 then raise notice 'PASS: a member cannot publish, fail or sweep their own photo';
+  else raise exception 'FAIL: only % of 4 worker functions are locked', n; end if;
+end $$;
+
+\echo '=== TEST 21: the sweeper is honest when it is not configured ==='
+do $$
+declare r jsonb;
+begin
+  update public.anti_cheat_config set watermark_function_url = null where id;
+  r := public.process_check_in_images(5);
+  if (r->>'ok')::boolean and not (r->>'configured')::boolean and (r->>'queued')::int = 0
+    then raise notice 'PASS: reports unconfigured rather than reporting success';
+    else raise exception 'FAIL: %', r; end if;
+end $$;
 rollback;

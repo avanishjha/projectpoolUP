@@ -41,6 +41,32 @@ Keys live in `apps/mobile/.env` (git-ignored); get them any time with `supabase 
 The **anon/publishable key is safe** (every request it makes is bound by RLS). The
 **secret/service key bypasses RLS** — Edge Functions only, never the app, never git.
 
+### Edge Functions
+
+The watermark worker runs as an Edge Function, which `supabase start` does
+NOT serve — you need this alongside it, or every check-in photo sits at
+"Stamping the photo…" forever:
+
+```bash
+supabase functions serve --no-verify-jwt
+```
+
+`--no-verify-jwt` is right here: the function does its own auth, because it
+accepts BOTH a member's JWT (the fast path, straight after their submit) and
+the service role (the sweeper), and Kong's blanket check cannot tell those
+apart.
+
+The `*/2` sweeper is a silent no-op until it is told where the function
+lives. For local retry testing:
+
+```bash
+docker exec -i supabase_db_CONQR psql -U postgres -d postgres -c "update public.anti_cheat_config set watermark_function_url='http://supabase_kong_CONQR:8000/functions/v1/watermark-check-in', watermark_service_key='<service key from supabase status>' where id;"
+```
+
+The hostname is the Kong **container** name, not localhost: pg_net dials out
+from inside the database container. In production this is the deployed
+function URL and the project's service-role key, and it is set once.
+
 ### Quality gates
 
 ```powershell
@@ -85,6 +111,20 @@ Do this freely — it's the point of the seed.
 | OTP request → **429** | Server-side resend cooldown (30s per number). Wait and retry — repeated taps extend the wait. |
 
 ---
+
+### Kong 502s on storage right after `db reset`
+
+`supabase db reset` restarts the storage container, and Kong caches a
+negative DNS entry for it — so uploads and `pnpm seed:images` fail with 502
+while the container itself reports healthy. Restart Kong:
+
+```bash
+docker restart supabase_kong_CONQR
+```
+
+The same thing happens to the edge runtime if you `docker start` a container
+by hand instead of letting the CLI do it. If Kong cannot resolve a service,
+restart Kong, not the service.
 
 ### Buttons that do nothing in the browser preview
 
