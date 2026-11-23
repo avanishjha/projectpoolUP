@@ -3,7 +3,7 @@
  * access — that's the anti-cheat premise. Random liveness prompt overlays the
  * viewfinder. Capture → preview (retake / caption / blur warning) → submit.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -18,13 +18,16 @@ import { SwitchCamera, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { goBack } from '../../src/lib/nav';
 import { usePoolDetail } from '../../src/features/pools/usePoolDetail';
-import { maybeLivenessPrompt } from '../../src/features/checkins/liveness';
 import {
   BLUR_WARN_THRESHOLD,
   compressForUpload,
   estimateBlur,
 } from '../../src/features/checkins/image';
-import { submitErrorCopy, useSubmitCheckIn } from '../../src/features/checkins/useCheckIn';
+import {
+  submitErrorCopy,
+  useCheckInChallenge,
+  useSubmitCheckIn,
+} from '../../src/features/checkins/useCheckIn';
 import { useAuthStore } from '../../src/stores/authStore';
 import { toast } from '../../src/stores/toastStore';
 import { Button, haptic, Input, screenX, space, Text, useTheme } from '../../src/ui';
@@ -40,7 +43,7 @@ export default function CheckInScreen() {
   const cameraRef = useRef<CameraView>(null);
   const [permission, requestPermission] = useCameraPermissions();
   const [facing, setFacing] = useState<'front' | 'back'>('back');
-  const [prompt, setPrompt] = useState<string | null>(null);
+
 
   const [shot, setShot] = useState<{ uri: string; capturedAt: Date } | null>(null);
   const [processing, setProcessing] = useState(false);
@@ -48,10 +51,11 @@ export default function CheckInScreen() {
   const [blur, setBlur] = useState<number | null>(null);
   const [payload, setPayload] = useState<{ base64: string; bytes: number } | null>(null);
 
-  // Roll the liveness challenge once, when we know the stakes.
-  useEffect(() => {
-    if (pool && prompt === null) setPrompt(maybeLivenessPrompt(pool.fine_amount));
-  }, [pool, prompt]);
+  // The challenge is the SERVER's. Asked for before the camera opens, issued
+  // once per pool/user/day and attached by the server on submit — the client
+  // never gets to choose it, so it cannot be re-rolled or quietly dropped.
+  const challenge = useCheckInChallenge(poolId);
+  const prompt = challenge.data?.prompt ?? null;
 
   const capture = async () => {
     if (!cameraRef.current || processing) return;
@@ -97,7 +101,6 @@ export default function CheckInScreen() {
         userId,
         base64: payload.base64,
         caption,
-        livenessPrompt: prompt,
         blurScore: blur,
         capturedAt: shot.capturedAt,
       },

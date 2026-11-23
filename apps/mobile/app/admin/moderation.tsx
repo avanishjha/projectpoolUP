@@ -24,6 +24,7 @@ import {
   useModerationStats,
   useReviewCheckIn,
   useReviewComment,
+  timingFlag,
   type ModerationItem,
   type ModerationKind,
   type Verdict,
@@ -136,6 +137,12 @@ function QueueCard({
             <Text variant="body">{item.content}</Text>
           </View>
         )}
+
+        {item.kind === 'check_in' && timingFlag(item) ? (
+          <Text variant="caption" style={{ color: theme.gold }}>
+            ⚠ {timingFlag(item)}
+          </Text>
+        ) : null}
 
         {item.has_dispute ? (
           <View

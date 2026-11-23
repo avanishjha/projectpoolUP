@@ -1,4 +1,12 @@
-/** Check-in submission + today's state (migration 0014). */
+/**
+ * Check-in submission + today's state (migrations 0014, 0020, 0034).
+ *
+ * The liveness prompt is NOT sent from here any more. The server issues it,
+ * persists it per pool/user/day and attaches it itself — a prompt the client
+ * could choose is a prompt a cheat could re-roll or omit. Ask for it with
+ * `useCheckInChallenge` before opening the camera; the submit RPC has no
+ * parameter for it at all.
+ */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../../lib/supabase';
 import { checkInPath } from './image';
@@ -23,12 +31,42 @@ export function useTodayCheckIn(poolId: string | undefined) {
   });
 }
 
+export interface CheckInChallenge {
+  ok: boolean;
+  error?: string;
+  /** What the server is asking of you today, or null for an unchallenged day. */
+  prompt: string | null;
+  issued_at: string;
+  checkin_date: string;
+  window_open: boolean;
+  window_start_utc: number | null;
+  deadline_at: string;
+  deadline_passed: boolean;
+  day_already_judged: boolean;
+  already_checked_in: boolean;
+  replacements_left: number;
+}
+
+/** Ask the server what it wants BEFORE the camera opens. */
+export function useCheckInChallenge(poolId: string | undefined) {
+  return useQuery({
+    queryKey: ['checkInChallenge', poolId],
+    enabled: !!poolId,
+    // The deadline is a moving target; do not serve a stale one.
+    staleTime: 30_000,
+    queryFn: async (): Promise<CheckInChallenge | null> => {
+      const { data, error } = await supabase.rpc('check_in_challenge', { p_pool_id: poolId });
+      if (error) throw error;
+      return (data as CheckInChallenge) ?? null;
+    },
+  });
+}
+
 export interface SubmitArgs {
   poolId: string;
   userId: string;
   base64: string;
   caption: string;
-  livenessPrompt: string | null;
   blurScore: number | null;
   capturedAt: Date;
 }
@@ -49,6 +87,10 @@ const SUBMIT_ERROR_COPY: Record<string, string> = {
   membership_pending: 'Your membership isn’t active yet.',
   membership_delinquent: 'Clear your pending fines to check in.',
   window_not_open: 'The check-in window hasn’t opened yet today.',
+  deadline_passed: 'Today’s deadline has passed. Tomorrow starts fresh.',
+  day_already_judged: 'Today has already been counted. Nothing can change it now.',
+  rate_limited: 'Too many attempts. Give it an hour.',
+  too_many_replacements: 'You’ve already swapped today’s photo as often as allowed.',
   buy_in_unpaid: 'Pay your buy-in first — you’re not in the pot yet.',
   not_started: 'This pool hasn’t started yet.',
   pool_ended: 'This pool has finished.',
@@ -77,7 +119,6 @@ export function useSubmitCheckIn() {
         p_pool_id: args.poolId,
         p_image_path: path,
         p_caption: args.caption.trim() || null,
-        p_liveness_prompt: args.livenessPrompt,
         p_blur_score: args.blurScore,
         p_client_captured_at: args.capturedAt.toISOString(),
       });
@@ -102,6 +143,7 @@ export function useSubmitCheckIn() {
     },
     onSuccess: (_r, args) => {
       queryClient.invalidateQueries({ queryKey: ['checkInToday', args.poolId] });
+      queryClient.invalidateQueries({ queryKey: ['checkInChallenge', args.poolId] });
       queryClient.invalidateQueries({ queryKey: ['poolDetail', args.poolId] });
       queryClient.invalidateQueries({ queryKey: ['poolLeaderboard', args.poolId] });
     },

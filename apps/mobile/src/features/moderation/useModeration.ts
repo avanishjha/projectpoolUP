@@ -37,6 +37,29 @@ export interface ModerationItem {
   dispute_body: string | null;
   dispute_deadline: string | null;
   review_deadline: string | null;
+  /** Device clock minus server clock, in seconds. Evidence, not proof (F11.1). */
+  clock_skew_seconds: number | null;
+  /** When the server asked for the liveness prompt. A photo cannot predate it. */
+  challenge_issued_at: string | null;
+  server_received_at: string | null;
+}
+
+/** A one-line read on the timing evidence, or null when there is nothing odd. */
+export function timingFlag(item: {
+  clock_skew_seconds: number | null;
+  challenge_issued_at: string | null;
+  server_received_at: string | null;
+}): string | null {
+  const skew = item.clock_skew_seconds;
+  if (skew != null && Math.abs(skew) >= 900) {
+    const mins = Math.round(Math.abs(skew) / 60);
+    return `Device clock was ${mins} min ${skew > 0 ? 'ahead' : 'behind'}`;
+  }
+  if (item.challenge_issued_at && item.server_received_at) {
+    const gap = new Date(item.server_received_at).getTime() - new Date(item.challenge_issued_at).getTime();
+    if (gap < 0) return 'Posted before the challenge was issued';
+  }
+  return null;
 }
 
 export interface FlaggedCheckIn {

@@ -61,6 +61,14 @@ to tap, and which seed login exercises the path (`123456` is the dev OTP).
   decoupled: the CRON writes fines as `pending`; the Razorpay worker charges.
 - IST-aware dates: store `checkin_date`/`event_date` explicitly — UTC `DATE()`
   is wrong for 5.5h around IST midnight.
+- **One notion of "which day".** Never mix a UTC hour with a pool-local date:
+  `check_in_deadline_utc` is a UTC hour-of-day and `(now() at pool tz)::date`
+  stops naming the same day the moment the local date rolls. Everything that
+  asks "has today closed?" goes through `pool_deadline_at` / `pool_closing_day`.
+  Getting this wrong fined every IST member at midnight — see flow guide §6.
+- **The client never asserts anything that costs money.** The liveness prompt
+  is server-issued and persisted; the device clock is recorded as evidence and
+  is never a gate.
 - Clean Architecture, SOLID, feature-first folders, atomic UI, strict TS.
   No God components, no duplicated logic, no huge files.
 
@@ -79,7 +87,7 @@ to tap, and which seed login exercises the path (`123456` is the dev OTP).
 - **Before any live provider:** revoke `simulate_payment` from `authenticated`, configure the
   heartbeat URLs (runbook §4), and set `requires_pre_debit_notice`.
 - Anything touching money gets an assertion harness in `supabase/tests/`, run twice to prove
-  idempotency. `pnpm test:db` runs all of them twice; there are 216 assertions — keep them green.
+  idempotency. `pnpm test:db` runs all of them twice; there are 248 assertions — keep them green.
 
 ## Design is a core feature
 Reference feel: Apple Liquid Glass × Linear/Revolut restraint × Snapchat

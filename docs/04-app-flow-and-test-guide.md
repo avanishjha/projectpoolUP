@@ -9,7 +9,7 @@ the same commit — a new section under §3, a new row in §2, and a new walkthr
 in §4. A feature that is not in here is not finished. If a flow changes shape,
 the old text is rewritten, not appended to.
 
-Last updated: 2026-10-17 · after **F11.3 Moderation** (migration 0033).
+Last updated: 2026-11-23 · after **F11.1 Anti-cheat pass 1: server truth** (migration 0034).
 
 ---
 
@@ -86,6 +86,7 @@ Every seed number takes the dev OTP **`123456`**.
 | Notifications | Queue, quiet hours, daily cap, push tokens | `queue_notification`, `dispatch_notifications` | §4.9 |
 | Wallet | Statement, positions, ledger | `app/(tabs)/wallet.tsx` | §4.10 |
 | Moderation | Queue, disputes, verdicts, suspensions | `app/admin/moderation.tsx`, `FlaggedCard` | §4.11 |
+| Anti-cheat | Server-issued liveness challenge, deadline/window truth, rate limits | `check_in_challenge`, `submit_check_in` | §4.12 |
 
 Counts as of this writing: **36 scope items done, 7 partial, 39 open**
 (`docs/00-implementation-scope.md` is the authority).
@@ -121,7 +122,27 @@ Participation without paying is legal **only in a free pool**. Paid pools gate
 check-ins on a settled buy-in, and `activate_pools` counts only settled members,
 so a pool never starts around a pot that does not exist.
 
-### 3.3 Moderation, end to end (F11.3)
+### 3.3 Whose version of events counts (F11.1)
+
+A check-in used to be largely what the device said it was. Now:
+
+- **The liveness challenge is the server's.** `check_in_challenge` issues one
+  per pool/user/day, derived from a per-install secret and then persisted, so
+  it cannot be re-rolled by retrying or predicted from the client. The submit
+  RPC has no prompt parameter at all — PostgREST returns 404 to anything that
+  sends one.
+- **The day and the deadline are the server's.** `pool_deadline_at(pool, day)`
+  is the UTC instant a pool-local day closes; `pool_closing_day(pool)` is the
+  most recent day whose deadline has actually passed. Both the submit rule and
+  the CRON read from those, so they cannot disagree about which day it is.
+- **The device clock is evidence, never a gate.** `clock_skew_seconds` is
+  recorded and shown to moderators. A wrong phone clock is common and is not
+  cheating, so it never refuses a check-in.
+- **Rate limits are real.** The unique constraint only ever limited *rows*;
+  `check_in_submissions` counts submissions, so replacements are capped per
+  day and submissions capped per hour across every pool.
+
+### 3.4 Moderation, end to end (F11.3)
 
 1. Three members report a check-in. The existing trigger sets
    `is_verified = false` and it disappears from the feed as *Under review*.
@@ -198,6 +219,20 @@ Tab bar → **Wallet**. It leads with *In play*, not a balance, and there is no
 add-money anywhere: CONQR holds no customer funds, because that would be a
 Prepaid Payment Instrument needing an RBI licence.
 
+### 4.12 Anti-cheat — what the server decides
+Log in as `9800000001` → any pool → **Check in**. The liveness prompt you see
+(on roughly one day in three) came from the server, not the app. Prove it:
+
+```bash
+docker exec -i supabase_db_CONQR psql -U postgres -d postgres -c "select pool_id, user_id, prompt, issued_at from public.check_in_challenges;"
+```
+
+And prove the engine closes the right day:
+
+```bash
+docker exec -i supabase_db_CONQR psql -U postgres -d postgres -c "select name, public.pool_closing_day(id) as closing, public.pool_deadline_at(id, (now() at time zone timezone)::date) as todays_deadline from public.pools where status='active';"
+```
+
 ### 4.11 Moderation — the full round trip
 
 **As the accused:** log in as `9800000002` (priya) → *75 Hard Boyz*. Above the
@@ -256,7 +291,7 @@ transaction that rolls back, so it is safe against a seeded dev database and
 leaves nothing behind. A suite that asserts nothing is reported as a failure,
 not a pass.
 
-Current state: **216 assertions across 10 suites, green twice.**
+Current state: **248 assertions across 11 suites, green twice.**
 
 | Suite | Assertions | What it defends |
 |---|---|---|
@@ -269,7 +304,8 @@ Current state: **216 assertions across 10 suites, green twice.**
 | `manual_pay_test` | 20 | customer-initiated fine payment |
 | `notifications_test` | 24 | quiet hours, caps, dedup, critical bypass |
 | `wallet_test` | 21 | statement maths, positions, ledger filters |
-| `moderation_test` | 33 | the whole of §3.3, including both verdicts |
+| `moderation_test` | 33 | the whole of §3.4, including both verdicts |
+| `anti_cheat_test` | 32 | §3.3 — including the midnight-fine bug in §6 |
 
 To run one suite while working on it:
 
@@ -288,6 +324,15 @@ Kept because each one cost real time and would otherwise be rediscovered.
   the first moderation verdict button was too. Replaced by `ConfirmSheet` and
   `ChoiceSheet` in the UI kit — which also look like CONQR rather than like the
   operating system. **Do not reach for `Alert` again.**
+- **The engine fined everyone at midnight.** `process_check_ins` runs every
+  minute, gated on `hour(now() UTC) >= check_in_deadline_utc`, but closed the
+  day `(now() at pool tz)::date`. For an IST pool with the default 18:00 UTC
+  deadline those two disagree from 18:30 UTC — so from **00:00 IST** it closed
+  the day that had just begun: graces burned at midnight, fines once graces ran
+  out, and because `last_processed_date` then pointed at the new day, the real
+  day was skipped, so genuine check-ins went uncredited. Fixed by giving the
+  system one shared notion of time (`pool_deadline_at` / `pool_closing_day`)
+  and asserted in `anti_cheat_test` TESTs 1–2.
 - **A verdict notification was being dropped silently.** It used the social
   `verdict` type, so quiet hours ate it. Anything that costs money is
   `is_critical`.
