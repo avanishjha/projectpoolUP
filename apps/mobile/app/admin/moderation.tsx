@@ -24,6 +24,7 @@ import {
   useModerationStats,
   useReviewCheckIn,
   useReviewComment,
+  machineFindings,
   timingFlag,
   type ModerationItem,
   type ModerationKind,
@@ -137,6 +138,25 @@ function QueueCard({
             <Text variant="body">{item.content}</Text>
           </View>
         )}
+
+        {item.kind === 'check_in' && machineFindings(item).length > 0 ? (
+          <View style={{ gap: 2 }}>
+            {machineFindings(item).map((f) => (
+              <Text
+                key={f.text}
+                variant="caption"
+                style={{
+                  color:
+                    f.weight === 'proof' ? theme.blood
+                      : f.weight === 'strong' ? theme.gold
+                        : theme.textMuted,
+                }}
+              >
+                {f.weight === 'proof' ? '●' : f.weight === 'strong' ? '◆' : '○'} {f.text}
+              </Text>
+            ))}
+          </View>
+        ) : null}
 
         {item.kind === 'check_in' && timingFlag(item) ? (
           <Text variant="caption" style={{ color: theme.gold }}>

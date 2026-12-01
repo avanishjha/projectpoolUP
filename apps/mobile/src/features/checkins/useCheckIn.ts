@@ -10,6 +10,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../../lib/supabase';
 import { checkInPath } from './image';
+import { getInstallId } from './device';
 
 export interface TodayCheckIn {
   checked_in: boolean;
@@ -70,6 +71,12 @@ export interface SubmitArgs {
   caption: string;
   blurScore: number | null;
   capturedAt: Date;
+  /**
+   * What the camera said about the capture. A CLAIM: the compression step
+   * strips EXIF before upload, so nothing server-side can verify it. It is
+   * shown to moderators as a label and never gates anything.
+   */
+  exif: Record<string, unknown> | null;
 }
 
 export interface SubmitResult {
@@ -89,6 +96,8 @@ const SUBMIT_ERROR_COPY: Record<string, string> = {
   membership_delinquent: 'Clear your pending fines to check in.',
   window_not_open: 'The check-in window hasn’t opened yet today.',
   deadline_passed: 'Today’s deadline has passed. Tomorrow starts fresh.',
+  account_suspended: 'Your account is suspended. You can’t check in right now.',
+  account_banned: 'This account has been closed.',
   day_already_judged: 'Today has already been counted. Nothing can change it now.',
   rate_limited: 'Too many attempts. Give it an hour.',
   too_many_replacements: 'You’ve already swapped today’s photo as often as allowed.',
@@ -124,6 +133,8 @@ export function useSubmitCheckIn() {
         p_caption: args.caption.trim() || null,
         p_blur_score: args.blurScore,
         p_client_captured_at: args.capturedAt.toISOString(),
+        p_exif: args.exif,
+        p_device_id: await getInstallId(),
       });
       if (error) throw new Error(error.message);
 

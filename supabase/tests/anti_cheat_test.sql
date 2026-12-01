@@ -173,7 +173,7 @@ begin
   else raise exception 'FAIL: a member cannot ask for their own challenge'; end if;
 
   if has_function_privilege('authenticated',
-       'public.submit_check_in(uuid, text, text, numeric, timestamptz)', 'execute')
+       'public.submit_check_in(uuid, text, text, numeric, timestamptz, jsonb, text)', 'execute')
     then raise notice 'PASS: submit_check_in is granted to authenticated';
     else raise exception 'FAIL: members cannot submit at all'; end if;
 end $$;
@@ -184,9 +184,12 @@ reset role;
 do $$
 declare n integer;
 begin
+  -- By parameter NAME, not by the shape of the argument list: the signature
+  -- legitimately grew a second text parameter in F11.2, and a shape heuristic
+  -- would have started failing for the wrong reason.
   select count(*) into n from pg_proc p
    where p.proname = 'submit_check_in'
-     and pg_get_function_identity_arguments(p.oid) like '%text, text,%';
+     and pg_get_function_arguments(p.oid) like '%p_liveness_prompt%';
   if n = 0 then raise notice 'PASS: no overload still accepts a client-supplied prompt';
   else raise exception 'FAIL: % old overload(s) remain', n; end if;
 
@@ -556,7 +559,7 @@ do $$
 declare n integer := 0;
 begin
   if not has_function_privilege('authenticated',
-       'public.complete_check_in_image(uuid, text, text, numeric)', 'execute') then n := n + 1; end if;
+       'public.complete_check_in_image(uuid, text, text, numeric, bigint, jsonb, numeric)', 'execute') then n := n + 1; end if;
   if not has_function_privilege('authenticated',
        'public.fail_check_in_image(uuid, text)', 'execute') then n := n + 1; end if;
   if not has_function_privilege('authenticated',

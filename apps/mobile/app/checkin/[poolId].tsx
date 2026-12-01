@@ -49,6 +49,7 @@ export default function CheckInScreen() {
   const [processing, setProcessing] = useState(false);
   const [caption, setCaption] = useState('');
   const [blur, setBlur] = useState<number | null>(null);
+  const [exif, setExif] = useState<Record<string, unknown> | null>(null);
   const [payload, setPayload] = useState<{ base64: string; bytes: number } | null>(null);
 
   // The challenge is the SERVER's. Asked for before the camera opens, issued
@@ -62,10 +63,17 @@ export default function CheckInScreen() {
     haptic.tap();
     setProcessing(true);
     try {
-      const photo = await cameraRef.current.takePictureAsync({ quality: 0.9, skipProcessing: false });
+      // exif: true keeps the camera's own metadata, which the compression
+      // step below would otherwise discard. It is evidence, not proof.
+      const photo = await cameraRef.current.takePictureAsync({
+        quality: 0.9,
+        skipProcessing: false,
+        exif: true,
+      });
       if (!photo?.uri) throw new Error('capture failed');
       const capturedAt = new Date();
       setShot({ uri: photo.uri, capturedAt });
+      setExif((photo.exif as Record<string, unknown> | undefined) ?? null);
       const [processed, blurScore] = await Promise.all([
         compressForUpload(photo.uri),
         estimateBlur(photo.uri),
@@ -86,6 +94,7 @@ export default function CheckInScreen() {
     setShot(null);
     setPayload(null);
     setBlur(null);
+    setExif(null);
     setCaption('');
   };
 
@@ -103,6 +112,7 @@ export default function CheckInScreen() {
         caption,
         blurScore: blur,
         capturedAt: shot.capturedAt,
+        exif,
       },
       {
         onSuccess: (result) => {

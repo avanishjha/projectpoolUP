@@ -9,7 +9,7 @@ the same commit — a new section under §3, a new row in §2, and a new walkthr
 in §4. A feature that is not in here is not finished. If a flow changes shape,
 the old text is rewritten, not appended to.
 
-Last updated: 2026-11-23 · after **F11.1 Anti-cheat** — pass 1 server truth (0034) and pass 2 the watermark pipeline (0035, 0036).
+Last updated: 2026-12-01 · after **F11.2 Anti-cheat Phase 2** (migration 0037).
 
 ---
 
@@ -88,6 +88,8 @@ Every seed number takes the dev OTP **`123456`**.
 | Moderation | Queue, disputes, verdicts, suspensions | `app/admin/moderation.tsx`, `FlaggedCard` | §4.11 |
 | Anti-cheat | Server-issued liveness challenge, deadline/window truth, rate limits | `check_in_challenge`, `submit_check_in` | §4.12 |
 | Watermark | Server-stamped photo, raw hash, server-side blur, duplicate detection | `watermark-check-in` Edge Function | §4.13 |
+| Reuse detection | Perceptual hash, shared installs, EXIF labels | `hamming`, `find_near_duplicate` | §4.14 |
+| Strikes | Confirmed offences, expiry, suspension at three | `user_strikes`, `record_strike` | §4.15 |
 
 Counts as of this writing: **36 scope items done, 7 partial, 39 open**
 (`docs/00-implementation-scope.md` is the authority).
@@ -169,7 +171,34 @@ client → check-ins-raw/{pool}/{user}/{file}   private; only you can read your 
   the sweeper retries every two minutes, and after five attempts it says so
   while the day still counts. Nobody is ever fined for an outage.
 
-### 3.5 Moderation, end to end (F11.3)
+### 3.5 How much each signal is worth (F11.2)
+
+Four signals, graded — and a moderator sees the grade, not the mechanism:
+
+| Signal | Worth | Why |
+|---|---|---|
+| `duplicate_of` (SHA-256) | **proof** | Byte-identical. A re-encode never collides. |
+| `near_duplicate_of` (dHash) | **strong** | Same photograph re-saved or lightly cropped. Server-computed on the raw bytes. |
+| `shared_device_with` | weak | An install id in AsyncStorage. A reinstall resets it. Catches casual multi-accounting, nothing more. |
+| `exif_verdict` | weak | The device's own claim. **Unverifiable** — the client compresses before upload, which strips EXIF, so the raw object carries none. |
+
+**None of them fines anyone or resets a streak.** They hide the check-in and
+put it in front of a human, which is exactly what three reports do. A verdict
+of *cleared* wipes the machine's flags.
+
+**Strikes** are a ledger, not a counter, and they expire after 90 days. Three
+live strikes suspends for 7 days, and `submit_check_in` refuses a suspended
+or banned account — a suspension that did not stop anything would be theatre.
+One strike per (user, check-in, reason), so reviewing the same offence twice
+cannot stack punishment.
+
+**NSFW is not implemented.** The enforcement is: over the threshold the photo
+is hidden immediately and earns a strike without waiting for a queue. The
+*classifier* is not wired to anything — `nsfw_provider_url` is unconfigured
+and therefore a no-op, the same contract `cron_heartbeat` has. Tested with a
+stubbed score; it stays open until a provider exists.
+
+### 3.6 Moderation, end to end (F11.3)
 
 1. Three members report a check-in. The existing trigger sets
    `is_verified = false` and it disappears from the feed as *Under review*.
@@ -272,6 +301,26 @@ docker exec -i supabase_db_CONQR psql -U postgres -d postgres -c "select image_s
 While it is still being stamped the feed card says *Stamping the photo…* rather
 than showing a broken image — the check-in itself already counted.
 
+### 4.14 Reuse detection, seen
+Open **Settings → Staff → Moderation queue** as `9800000001`. A re-saved photo
+appears there with nobody having reported it, labelled *Same photo, re-saved*
+and carrying the distance — e.g. `◆ SAME PHOTO RE-SAVED — 7 OF 64 BITS DIFFER`.
+The grading is deliberate: ● is proof, ◆ is strong, ○ is a hint.
+
+```bash
+docker exec -i supabase_db_CONQR psql -U postgres -d postgres -c "select substring(image_sha256,1,10) sha, phash, near_duplicate_of, hamming_distance, exif_verdict from public.check_ins where phash is not null order by server_received_at desc limit 5;"
+```
+
+### 4.15 Strikes
+Uphold a report in the moderation queue, then check what it cost the author:
+
+```bash
+docker exec -i supabase_db_CONQR psql -U postgres -d postgres -c "select u.username, s.reason, s.created_at, s.expires_at from public.user_strikes s join public.users u on u.id = s.user_id order by s.created_at desc;"
+```
+
+Three live strikes sets `users.suspended_until`, and the next check-in is
+refused with `account_suspended`.
+
 ### 4.11 Moderation — the full round trip
 
 **As the accused:** log in as `9800000002` (priya) → *75 Hard Boyz*. Above the
@@ -330,7 +379,7 @@ transaction that rolls back, so it is safe against a seeded dev database and
 leaves nothing behind. A suite that asserts nothing is reported as a failure,
 not a pass.
 
-Current state: **262 assertions across 11 suites, green twice**, plus 18 HTTP
+Current state: **305 assertions across 12 suites, green twice**, plus 28 HTTP
 checks in the pipeline harness.
 
 Storage policies and the Edge Function cannot be asserted from SQL, so they
@@ -352,8 +401,9 @@ pnpm test:pipeline
 | `manual_pay_test` | 20 | customer-initiated fine payment |
 | `notifications_test` | 24 | quiet hours, caps, dedup, critical bypass |
 | `wallet_test` | 21 | statement maths, positions, ledger filters |
-| `moderation_test` | 33 | the whole of §3.5, including both verdicts |
+| `moderation_test` | 33 | the whole of §3.6, including both verdicts |
 | `anti_cheat_test` | 46 | §3.3 and §3.4 — including the midnight-fine bug in §6 |
+| `anti_cheat_phase2_test` | 43 | §3.5 — reuse detection, strikes, suspension |
 
 To run one suite while working on it:
 

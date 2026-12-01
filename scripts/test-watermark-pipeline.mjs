@@ -262,5 +262,57 @@ check('a sharp image measures far sharper than a smooth one',
   wm3j.laplacian_variance > 200 && wm3j.blur_score < 0.5,
   `sharp variance=${wm3j.laplacian_variance} score=${wm3j.blur_score} vs smooth variance=${wmj.laplacian_variance} score=${wmj.blur_score}`);
 
-console.log(fails === 0 ? `\nGreen: ${total} checks` : `\n${fails} of ${total} FAILED`);
+
+// ── F11.2: the perceptual hash, on real pixels ─────────────────────────────
+// The SQL suite proves the matching logic with synthetic hashes. This proves
+// the hash function itself: the same scene re-encoded has completely
+// different bytes, and must still land within a few bits.
+check('the worker returns a perceptual hash', typeof wm3j.phash === 'string' && wm3j.phash !== '0',
+  `phash=${wm3j.phash}`);
+
+// Posted by a DIFFERENT member of the same pool: the same checkerboard scene
+// with different per-pixel noise, which is the analogue of one photo re-saved
+// at another compression quality and passed between two people.
+// (Not kabir — he is delinquent in the seed, which correctly refuses him.)
+const reSaved = noisyPng(480, 11);
+const path4 = `${POOL}/${PRIYA}/${Date.now() + 3}.png`;
+await upload(priya, 'check-ins-raw', path4, reSaved, 'image/png');
+const sub4 = await rpc(priya, 'submit_check_in', {
+  p_pool_id: POOL, p_raw_path: path4, p_blur_score: 0.5,
+  p_client_captured_at: new Date().toISOString(),
+  p_device_id: 'install-shared-pipeline',
+});
+check('the re-encode was accepted', sub4.body?.ok === true, JSON.stringify(sub4.body).slice(0, 120));
+const wm4j = await (await callWorker(priya, sub4.body?.check_in_id)).json();
+
+check('a re-encode has a completely different SHA-256', wm4j.sha256 !== wm3j.sha256,
+  `${String(wm3j.sha256).slice(0, 10)} vs ${String(wm4j.sha256).slice(0, 10)}`);
+check('the byte hash therefore does NOT catch it', !wm4j.duplicate_of);
+check('but the perceptual hash does', !!wm4j.near_duplicate_of,
+  `near=${wm4j.near_duplicate_of} distance=${wm4j.hamming_distance}`);
+check('at a small Hamming distance', (wm4j.hamming_distance ?? 99) <= 10,
+  `distance=${wm4j.hamming_distance} of 64`);
+
+// And the negative control: a wholly different image must not match it.
+const gq = await rpc(jwt, 'moderation_queue', { p_kind: 'check_in' });
+const smoothRow = (gq.body ?? []).find((r) => r.id === id);
+check('a genuinely different photo is not dragged in as a near-duplicate',
+  !smoothRow || !smoothRow.near_duplicate_of,
+  smoothRow ? `near=${smoothRow.near_duplicate_of}` : 'not flagged at all');
+
+const nearRow = (gq.body ?? []).find((r) => r.id === sub4.body?.check_in_id);
+check('the re-encode reaches a moderator unreported, labelled as such',
+  !!nearRow && nearRow.reasons?.includes('near_duplicate_image') && nearRow.report_count === 0,
+  nearRow ? `reasons=${nearRow.reasons}` : 'not in queue');
+check('with the distance attached for the human to weigh',
+  (nearRow?.hamming_distance ?? null) !== null, `d=${nearRow?.hamming_distance}`);
+
+// The device id is a claim the client sends; the queue surfaces how many
+// OTHER members of the pool share it.
+check('the queue reports shared installs', nearRow?.shared_device_with !== undefined,
+  `shared_device_with=${nearRow?.shared_device_with}`);
+
+console.log(fails === 0 ? `
+Green: ${total} checks` : `
+${fails} of ${total} FAILED`);
 process.exit(fails === 0 ? 0 : 1);

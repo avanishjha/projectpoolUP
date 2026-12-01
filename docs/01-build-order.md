@@ -64,7 +64,7 @@ graph TD
 | 22 | ○ | F10.1–F10.4 Explore/spectator/share | F4.x | Growth layer |
 | 23 | ○ | F10.5–F10.6 Creators + Pro | F10.1, F5.8 | Revenue layer 2 |
 | 24 | ○ | F9.5 Seasons | F9.1 | Retention loops |
-| 25 | ◑ | F11.x Moderation & admin | F6.1 | **F11.3 done** (queue, 24h dispute, 48h review, verdicts, false-reporter suspension, audit log) and the moderation half of F11.4. Anti-cheat F11.1/F11.2, the financial dashboard and abuse limits F11.5 are open. |
+| 25 | ◑ | F11.x Moderation & admin | F6.1 | **F11.3 done**, **F11.1 done**, **F11.2 done bar NSFW classification** (no model or vision API is wired; the hide/warn/3-strikes path is built and tested). The moderation half of F11.4 is done. The financial dashboard and F11.5 abuse limits are open. |
 | 26 | ○ | F12.x Hardening/analytics/testing/deploy | all | Continuous, with a dedicated final pass |
 
 Cross-cutting rules applied to every feature: loading/empty/error/success states, skeletons,

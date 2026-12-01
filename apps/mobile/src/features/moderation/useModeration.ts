@@ -42,6 +42,18 @@ export interface ModerationItem {
   /** When the server asked for the liveness prompt. A photo cannot predate it. */
   challenge_issued_at: string | null;
   server_received_at: string | null;
+  /** Byte-identical to this earlier check-in. Proof, not a hint (F11.1). */
+  duplicate_of: string | null;
+  /** The same photograph, re-encoded or re-cropped (F11.2). */
+  near_duplicate_of: string | null;
+  /** Bits differing between the two perceptual hashes. 0 = same framing. */
+  hamming_distance: number | null;
+  /** What the DEVICE claimed. Unverifiable — a label, not evidence. */
+  exif_verdict: 'none' | 'no_camera_tags' | 'edited' | 'camera' | null;
+  nsfw_score: number | null;
+  /** Other members of this pool who checked in from the same install. */
+  shared_device_with: number | null;
+  author_strikes: number | null;
 }
 
 /** A one-line read on the timing evidence, or null when there is nothing odd. */
@@ -201,6 +213,9 @@ export function useSuspendUser() {
 
 /** Mirrors the report_reason enum in migration 0003. Keep them in step. */
 export const REASON_LABEL: Record<string, string> = {
+  duplicate_image: 'Identical photo',
+  near_duplicate_image: 'Same photo, re-saved',
+  explicit_image: 'Explicit',
   not_real_photo: 'Not a real photo',
   reused_photo: 'Reused photo',
   wrong_person: 'Wrong person',
@@ -225,3 +240,46 @@ export function deadlineLabel(iso: string | null): { text: string; overdue: bool
 }
 
 export const DISPUTE_MIN_LENGTH = 20;
+
+/**
+ * What the machine noticed, worded by how much it is worth.
+ *
+ * Deliberately graded: a byte-identical hash is proof, a perceptual match is
+ * strong, a device match is a coincidence worth a second look, and an EXIF
+ * label proves nothing at all. A moderator reading these should be able to
+ * tell which is which without knowing how any of it works.
+ */
+export function machineFindings(item: ModerationItem): { text: string; weight: 'proof' | 'strong' | 'weak' }[] {
+  const out: { text: string; weight: 'proof' | 'strong' | 'weak' }[] = [];
+
+  if (item.duplicate_of) {
+    out.push({ text: 'Byte-identical to an earlier check-in', weight: 'proof' });
+  } else if (item.near_duplicate_of) {
+    out.push({
+      text: `Same photo re-saved — ${item.hamming_distance ?? '?'} of 64 bits differ`,
+      weight: 'strong',
+    });
+  }
+
+  if ((item.shared_device_with ?? 0) > 0) {
+    out.push({
+      text: `${item.shared_device_with} other member${item.shared_device_with === 1 ? '' : 's'} in this pool used the same install`,
+      weight: 'weak',
+    });
+  }
+
+  if (item.exif_verdict === 'no_camera_tags') {
+    out.push({ text: 'No camera tags — possibly a screenshot (unverifiable)', weight: 'weak' });
+  } else if (item.exif_verdict === 'edited') {
+    out.push({ text: 'Device reported editing software (unverifiable)', weight: 'weak' });
+  }
+
+  if ((item.author_strikes ?? 0) > 0) {
+    out.push({
+      text: `${item.author_strikes} live strike${item.author_strikes === 1 ? '' : 's'} already`,
+      weight: 'weak',
+    });
+  }
+
+  return out;
+}

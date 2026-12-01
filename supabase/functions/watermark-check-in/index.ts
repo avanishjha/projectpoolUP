@@ -46,6 +46,32 @@ async function sha256Hex(bytes: Uint8Array): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+const luma = (px: number) =>
+  0.299 * ((px >> 24) & 0xff) + 0.587 * ((px >> 16) & 0xff) + 0.114 * ((px >> 8) & 0xff);
+
+/**
+ * dHash (F11.2): 9x8 grayscale, then one bit per horizontal gradient.
+ *
+ * This is what catches the cheat the SHA-256 cannot — a photo re-saved,
+ * re-compressed or lightly cropped has completely different bytes but nearly
+ * the same gradients, so the hashes stay a handful of bits apart.
+ *
+ * Returned as a SIGNED 64-bit value because that is what a Postgres bigint
+ * holds; the comparison is bitwise either way.
+ */
+function dHash(img: Image): bigint {
+  const small = img.clone().resize(9, 8);
+  let bits = 0n;
+  for (let y = 0; y < 8; y++) {
+    for (let x = 0; x < 8; x++) {
+      const left = luma(small.getPixelAt(x + 1, y + 1));
+      const right = luma(small.getPixelAt(x + 2, y + 1));
+      bits = (bits << 1n) | (left > right ? 1n : 0n);
+    }
+  }
+  return BigInt.asIntN(64, bits);
+}
+
 /**
  * Laplacian variance on a downscaled grayscale copy — the standard sharpness
  * measure, and a real one this time.
@@ -199,6 +225,7 @@ Deno.serve(async (req) => {
 
     const img = await Image.decode(raw);
     const { score, variance } = blurScore(img);
+    const phash = dHash(img);
 
     const [{ data: pool }, { data: user }] = await Promise.all([
       admin.from('pools').select('name, timezone').eq('id', ci.pool_id).single(),
@@ -226,6 +253,15 @@ Deno.serve(async (req) => {
       p_image_path: ci.raw_path,
       p_sha256: sha,
       p_blur_score: score,
+      // A string, not a number: a 64-bit hash does not survive a JS double.
+      p_phash: phash.toString(),
+      // EXIF was recorded at submit time from the device's own claim; passing
+      // null here keeps it. Nothing server-side can verify it — the client
+      // compresses before upload, which strips it.
+      p_exif: null,
+      // No classifier is wired. Unconfigured means no score, which means the
+      // NSFW path below stays dormant rather than guessing.
+      p_nsfw_score: null,
     });
     if (rpcErr) throw new Error(`complete: ${rpcErr.message}`);
 
@@ -234,8 +270,11 @@ Deno.serve(async (req) => {
       sha256: sha,
       blur_score: score,
       laplacian_variance: variance,
-      bytes: out.byteLength,
+      phash: phash.toString(),
       duplicate_of: (done as { duplicate_of?: string | null })?.duplicate_of ?? null,
+      near_duplicate_of: (done as { near_duplicate_of?: string | null })?.near_duplicate_of ?? null,
+      hamming_distance: (done as { hamming_distance?: number | null })?.hamming_distance ?? null,
+      bytes: out.byteLength,
     });
   } catch (e) {
     const reason = e instanceof Error ? e.message : String(e);
