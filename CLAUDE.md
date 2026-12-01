@@ -15,6 +15,11 @@ guess. Working trackers I keep current:
   same commit**: a row in the at-a-glance table, a walkthrough with the route
   and the seed login, and the suite that defends it. A feature that isn't in
   there isn't finished. Rewrite stale text; don't append to it.
+- `docs/05-e2e-test-plan.md` — the tickable script that exercises every built
+  feature, with the login, the taps, the expected result and the SQL to confirm
+  it. **Every feature adds its tests here in the same commit.** Verify each
+  command actually runs before writing it down — a test plan with a wrong
+  command is worse than none.
 - `docs/01-build-order.md` — dependency graph + serial order.
 - `docs/02-dev-runbook.md` — daily commands, troubleshooting, Supabase ops.
 - `docs/architecture/{authorization,database,environments}.md`

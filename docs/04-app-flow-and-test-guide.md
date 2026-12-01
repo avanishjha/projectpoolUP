@@ -11,6 +11,10 @@ the old text is rewritten, not appended to.
 
 Last updated: 2026-12-01 · after **F11.2 Anti-cheat Phase 2** (migration 0037).
 
+**Looking for a test script rather than an explanation?**
+[docs/05-e2e-test-plan.md](05-e2e-test-plan.md) walks every built feature in
+order, with the login, the taps and the expected result.
+
 ---
 
 ## 1. Running it
@@ -263,7 +267,7 @@ exactly-once per member-day.
 
 ### 4.8 CRON health
 ```bash
-docker exec -i supabase_db_CONQR psql -U postgres -d postgres -c "select public.cron_health();"
+docker exec -i supabase_db_CONQR psql -U postgres -d postgres -c "select * from public.cron_health order by is_critical desc, job_name;"
 ```
 
 ### 4.9 Notifications

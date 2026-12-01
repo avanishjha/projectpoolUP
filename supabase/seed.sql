@@ -84,7 +84,14 @@ insert into public.transactions (user_id, pool_id, amount, transaction_type, sta
   ('5eed0000-0000-4000-a000-000000000006', '900d0001-0000-4000-a000-000000000001', 99, 'fine', 'succeeded',
    '900d0001:5eed0006:2026-07-12:fine', 'pay_seed_fine1', now() - interval '3 days', now() - interval '3 days', 1, null),
   ('5eed0000-0000-4000-a000-000000000006', '900d0001-0000-4000-a000-000000000001', 99, 'fine', 'written_off',
-   '900d0001:5eed0006:2026-07-13:fine', null, null, now() - interval '2 days', 3, 'BAD_REQUEST_ERROR: insufficient balance');
+   '900d0001:5eed0006:2026-07-13:fine', null, null, now() - interval '2 days', 3, 'BAD_REQUEST_ERROR: insufficient balance'),
+  -- A FAILED fine, retries exhausted. This is what actually makes kabir
+  -- delinquent: recalc_member_delinquency keys on 'failed', not on
+  -- 'written_off'. Without it the seed described a state the engine would
+  -- never produce — marked delinquent with nothing to pay, so permanently
+  -- locked out — and the manual Pay Now path (F5.6) had nothing to clear.
+  ('5eed0000-0000-4000-a000-000000000006', '900d0001-0000-4000-a000-000000000001', 99, 'fine', 'failed',
+   '900d0001:5eed0006:2026-07-14:fine', null, null, now() - interval '1 day', 3, 'BAD_REQUEST_ERROR: insufficient balance');
 
 -- Yesterday's + today's check-ins for the streak holders.
 insert into public.check_ins (user_id, pool_id, image_path, caption, blur_score, client_captured_at, checkin_date, created_at) values
