@@ -10,6 +10,7 @@ import { RefreshControl, ScrollView, View } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DOCK_CLEARANCE } from '../../src/app-shell/FloatingDock';
+import { PayoutDestinationCard } from '../../src/features/wallet/PayoutDestinationCard';
 import {
   ledgerLabel,
   statusLabel,
@@ -185,6 +186,11 @@ export default function WalletScreen() {
             )}
           </View>
         </GlassCard>
+      )}
+
+      {/* Where winnings go. Renders only once it has something to say. */}
+      {!summary.isPending && (
+        <PayoutDestinationCard awaiting={s?.awaiting_payout ?? 0} />
       )}
 
       {/* Lifetime */}

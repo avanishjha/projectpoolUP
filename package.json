@@ -16,7 +16,8 @@
     "seed:images": "node -e \"const{execSync}=require('child_process');const s=JSON.parse(execSync('supabase status -o json').toString());process.env.SUPABASE_SERVICE_ROLE_KEY=s.SERVICE_ROLE_KEY;process.env.SUPABASE_URL=s.API_URL;require('child_process').execSync('node scripts/seed-images.mjs',{stdio:'inherit',env:process.env});\"",
     "db:reset": "supabase db reset && pnpm seed:images",
     "test:db": "node scripts/run-sql-tests.mjs",
-    "test:pipeline": "node scripts/test-watermark-pipeline.mjs"
+    "test:pipeline": "node scripts/test-watermark-pipeline.mjs",
+    "test:moneyout": "node scripts/test-money-out.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",

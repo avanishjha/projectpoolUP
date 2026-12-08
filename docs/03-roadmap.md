@@ -1,6 +1,6 @@
 # CONQR — Feature Roadmap
 
-**Updated 2026-12-08.** Status is read from `docs/00-implementation-scope.md`, which stays the
+**Updated 2026-12-08 (money out shipped).** Status is read from `docs/00-implementation-scope.md`, which stays the
 authoritative checklist. This file adds what the checklist doesn't: sequence, what blocks what,
 and an honest read on what is left before this can take real money from real people.
 
@@ -32,23 +32,17 @@ policies and the Edge Function.
 
 ---
 
-## The one thing to understand about what is missing
+## The hole is closed
 
-**Money can come in. Nothing can send it back out.**
+Money can now leave. `complete_pool` works out who won, freezes the result in
+`pool_results`, and queues payouts; a `*/5` worker sends them; a cancelled
+pool refunds every rupee with no fee. **Conservation is asserted for all three
+payout rules: net + fee + GST = the pot, to the paisa.**
 
-- `complete_pool` marks the pool and its members completed. It does **not** work out who won.
-- `payout_rule` (`winner_takes_all` / `top_3_split` / `proportional`) is stored on every pool,
-  shown in the UI, and **never used to compute anything**.
-- Nothing anywhere inserts a `payout` transaction. The wallet's payouts filter renders and
-  stays empty by construction.
-- `activate_pools` cancels a pool that is short of members — and **does not refund it**. The
-  code even says so: *"Otherwise cancelled (refunds are F5)."*
-
-So today a 30-day pool ends with ₹2,095 of real member money sitting in the ledger, no winner
-named, and no way to return a cancelled pool's buy-ins. The wallet meanwhile tells people
-*"On today's standing you'd take ₹1,780"* — a promise nothing in the system can keep.
-
-Everything else on this list is a feature. **This is the product not working.**
+What is left in money is the real provider: Razorpay Checkout, UPI Autopay
+mandates and Route disbursement, all blocked on credentials. Everything they
+plug into — the state machine, the four idempotency layers, the compliance
+gate, the payout rules — is written and under test against the simulator.
 
 ---
 
@@ -79,18 +73,16 @@ pre-debit notice, and 24h later collects.
 
 ---
 
-## Tier 0 — the product does not work without these
+## Tier 0 — what is left, and it is all one blocker
 
 | | Item | Why it is here |
 |---|---|---|
-| ○ | **F5.8 Payouts** | Nothing determines a winner and nothing pays one. The single largest gap in the product. |
-| ○ | **F5.9 Refunds** | A pool cancelled for being short of members keeps everyone's money. |
 | ⏸ | **F5.2 Buy-in via Checkout** | Blocked on Razorpay credentials. Until then no real rupee moves. |
 | ⏸ | **F5.3 UPI Autopay mandate** | Blocked, and the riskiest integration left: registration, in-app approval, failure modes, cancellation. |
+| ⏸ | **F5.8 Razorpay Route** | The payout *rules* ship; only the disbursement transport is missing. A thin shell over `apply_payment_event`, which already handles `payout.processed/failed/reversed`. |
 
-F5.8 and F5.9 are **not blocked** — the payout *rules* and refund *logic* can be written,
-tested and settled through the existing simulator exactly as the buy-in was. Only the final
-transport (Razorpay Route) needs credentials. There is no reason to wait.
+✅ **F5.8 payout rules** and ✅ **F5.9 refunds** are done and settled end to
+end on the simulator — see `docs/04-app-flow-and-test-guide.md` §3.5.
 
 ---
 

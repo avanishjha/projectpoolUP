@@ -89,7 +89,15 @@ to tap, and which seed login exercises the path (`123456` is the dev OTP).
 
 ## Money rules (learned the hard way; do not relax)
 - **Every settlement goes through `apply_payment_event`**, which is service-role only. A
-  client must never be able to mark its own payment succeeded.
+  client must never be able to mark its own payment succeeded — and that now covers money
+  going OUT as well: payouts and refunds settle through the same function, and an inbound
+  event sent against an outbound row is refused (`direction_mismatch`).
+- **A pot is conserved.** For every settled pool, net payouts + platform fee + GST equals
+  the pot to the paisa, and no pool can pay out more than it holds. Derive the fee as the
+  remainder of what reached members rather than computing it twice, or rounding will leak.
+- **One ranking.** `pool_final_ranking` decides both what the wallet quotes and what
+  settlement pays. Never write a second copy of that ordering: two copies drift, and the
+  drift means telling someone ₹1,780 and paying them something else.
 - **Four layers of idempotency, all load-bearing:** unique `provider_event_id` (a replayed
   webhook is a no-op), terminal states are terminal (a late failure cannot un-succeed a
   settled payment), unique `idempotency_key`, and the pot recomputed rather than incremented.
@@ -102,7 +110,7 @@ to tap, and which seed login exercises the path (`123456` is the dev OTP).
 - **Before any live provider:** revoke `simulate_payment` from `authenticated`, configure the
   heartbeat URLs (runbook §4), and set `requires_pre_debit_notice`.
 - Anything touching money gets an assertion harness in `supabase/tests/`, run twice to prove
-  idempotency. `pnpm test:db` runs all of them twice; there are 305 assertions — keep them green. Storage policies and Edge Functions cannot be asserted from SQL — `pnpm test:pipeline` covers those over HTTP.
+  idempotency. `pnpm test:db` runs all of them twice; there are 355 assertions — keep them green. Storage policies and Edge Functions cannot be asserted from SQL — `pnpm test:pipeline` covers those over HTTP.
 
 ## Design is a core feature
 Reference feel: Apple Liquid Glass × Linear/Revolut restraint × Snapchat

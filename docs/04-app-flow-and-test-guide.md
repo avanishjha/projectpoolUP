@@ -9,7 +9,7 @@ the same commit — a new section under §3, a new row in §2, and a new walkthr
 in §4. A feature that is not in here is not finished. If a flow changes shape,
 the old text is rewritten, not appended to.
 
-Last updated: 2026-12-01 · after **F11.2 Anti-cheat Phase 2** (migration 0037).
+Last updated: 2026-12-08 · after **F5.8 payouts and F5.9 refunds** (migration 0038).
 
 **Looking for a test script rather than an explanation?**
 [docs/05-e2e-test-plan.md](05-e2e-test-plan.md) walks every built feature in
@@ -89,6 +89,7 @@ Every seed number takes the dev OTP **`123456`**.
 | Observability | Heartbeat, watchdog, alerts | `cron_health`, `cron_watchdog` | §4.8 |
 | Notifications | Queue, quiet hours, daily cap, push tokens | `queue_notification`, `dispatch_notifications` | §4.9 |
 | Wallet | Statement, positions, ledger | `app/(tabs)/wallet.tsx` | §4.10 |
+| Money out | Winners paid, cancelled pools refunded | `settle_pool_payouts`, `refund_pool` | §4.16 |
 | Moderation | Queue, disputes, verdicts, suspensions | `app/admin/moderation.tsx`, `FlaggedCard` | §4.11 |
 | Anti-cheat | Server-issued liveness challenge, deadline/window truth, rate limits | `check_in_challenge`, `submit_check_in` | §4.12 |
 | Watermark | Server-stamped photo, raw hash, server-side blur, duplicate detection | `watermark-check-in` Edge Function | §4.13 |
@@ -175,7 +176,31 @@ client → check-ins-raw/{pool}/{user}/{file}   private; only you can read your 
   the sweeper retries every two minutes, and after five attempts it says so
   while the day still counts. Nobody is ever fined for an outage.
 
-### 3.5 How much each signal is worth (F11.2)
+### 3.5 Money going out (F5.8, F5.9)
+
+```
+complete_pool → settle_pool_payouts   freeze the ranking, queue payouts PENDING
+disburse_payouts (*/5 worker)         send them, once there is a destination
+apply_payment_event                   settle payout.* through the same 4 layers
+```
+
+- **The pot is conserved.** net payouts + platform fee + GST = the pot, to the
+  paisa, for every rule. The fee is derived as *what did not reach members*
+  rather than computed separately — compute it twice and rounding leaks.
+- **One ranking.** `pool_final_ranking` decides what the wallet quotes **and**
+  what settlement pays. The estimate used to carry its own copy of the
+  ordering and the fee maths.
+- **Share weights normalise.** A top-3 split with only 2 eligible members
+  distributes the whole pot instead of stranding 20% of it.
+- **Eliminated members forfeit; delinquent members are not paid** while a fine
+  of theirs went uncollected. Both shares redistribute.
+- **A cancelled pool refunds in full, with no fee.** Nobody pays us for a pool
+  that never ran, and pending fines are written off rather than collected.
+- **A payout with nowhere to go is not a failure.** It stays pending, the
+  wallet says "₹X is waiting for you", and the worker sends it the moment a
+  UPI ID exists.
+
+### 3.6 How much each signal is worth (F11.2)
 
 Four signals, graded — and a moderator sees the grade, not the mechanism:
 
@@ -202,7 +227,7 @@ is hidden immediately and earns a strike without waiting for a queue. The
 and therefore a no-op, the same contract `cron_heartbeat` has. Tested with a
 stubbed score; it stays open until a provider exists.
 
-### 3.6 Moderation, end to end (F11.3)
+### 3.7 Moderation, end to end (F11.3)
 
 1. Three members report a check-in. The existing trigger sets
    `is_verified = false` and it disappears from the feed as *Under review*.
@@ -325,6 +350,28 @@ docker exec -i supabase_db_CONQR psql -U postgres -d postgres -c "select u.usern
 Three live strikes sets `users.suspended_until`, and the next check-in is
 refused with `account_suspended`.
 
+### 4.16 Getting paid
+Finish a pool and take the money:
+
+```bash
+docker exec -i supabase_db_CONQR psql -U postgres -d postgres -c "select public.complete_pool('900d0001-0000-4000-a000-000000000001','ended',(now() at time zone 'Asia/Kolkata')::date);"
+```
+
+Then log in as `9800000001` → **Wallet**. It reads *"₹1,971 is waiting for
+you — we just need a UPI ID"*. Add `avanish@ybl`, then run the worker and
+settle:
+
+```bash
+docker exec -i supabase_db_CONQR psql -U postgres -d postgres -c "select public.disburse_payouts(20);"
+```
+
+Reload the wallet: **Won ₹1,971**, win rate 100%, and the ledger row carries a
+UTR. Check the books balanced:
+
+```bash
+docker exec -i supabase_db_CONQR psql -U postgres -d postgres -c "select p.name, p.total_pot, sum(r.net_amount) paid, (select sum(t.amount) from public.transactions t where t.pool_id=p.id and t.transaction_type='platform_fee') fee from public.pools p join public.pool_results r on r.pool_id=p.id group by p.id, p.name, p.total_pot;"
+```
+
 ### 4.11 Moderation — the full round trip
 
 **As the accused:** log in as `9800000002` (priya) → *75 Hard Boyz*. Above the
@@ -383,7 +430,7 @@ transaction that rolls back, so it is safe against a seeded dev database and
 leaves nothing behind. A suite that asserts nothing is reported as a failure,
 not a pass.
 
-Current state: **305 assertions across 12 suites, green twice**, plus 28 HTTP
+Current state: **355 assertions across 13 suites, green twice**, plus 28 HTTP
 checks in the pipeline harness.
 
 Storage policies and the Edge Function cannot be asserted from SQL, so they
@@ -392,6 +439,13 @@ freshly reset database:
 
 ```bash
 pnpm test:pipeline
+```
+
+And the money-out path end to end with a real JWT (it completes a pool, so
+reset afterwards):
+
+```bash
+pnpm test:moneyout
 ```
 
 | Suite | Assertions | What it defends |
@@ -405,9 +459,10 @@ pnpm test:pipeline
 | `manual_pay_test` | 20 | customer-initiated fine payment |
 | `notifications_test` | 24 | quiet hours, caps, dedup, critical bypass |
 | `wallet_test` | 21 | statement maths, positions, ledger filters |
-| `moderation_test` | 33 | the whole of §3.6, including both verdicts |
+| `moderation_test` | 33 | the whole of §3.7, including both verdicts |
 | `anti_cheat_test` | 46 | §3.3 and §3.4 — including the midnight-fine bug in §6 |
-| `anti_cheat_phase2_test` | 43 | §3.5 — reuse detection, strikes, suspension |
+| `anti_cheat_phase2_test` | 43 | §3.6 — reuse detection, strikes, suspension |
+| `money_out_test` | 50 | §3.5 — conservation for all three rules, refunds |
 
 To run one suite while working on it:
 

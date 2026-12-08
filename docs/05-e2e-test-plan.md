@@ -12,7 +12,7 @@ fails, quote its ID.
 lands, alongside its entry in the flow guide. A feature with no test here is
 not finished.
 
-Last updated: 2026-12-01 · covers everything through **F11.2**.
+Last updated: 2026-12-08 · covers everything through **F5.8 / F5.9 (money out)**.
 
 ---
 
@@ -78,8 +78,9 @@ minutes. If any of these is red, stop; the manual pass will only confuse you.
 | **A1** | `pnpm --dir apps/mobile exec tsc --noEmit` | no output |
 | **A2** | `pnpm --dir apps/mobile exec eslint .` | no output |
 | **A3** | `pnpm -r test` | 87 passed (explainer) + 27 passed (authz) |
-| **A4** | `pnpm test:db` | **Green: 305 assertions, 12 suites, twice** |
+| **A4** | `pnpm test:db` | **Green: 355 assertions, 13 suites, twice** |
 | **A5** | `pnpm test:pipeline` | **Green: 28 checks** (needs `functions serve` + a fresh `db:reset`) |
+| **A6** | `pnpm test:moneyout` | **Green: 24 checks**. Completes a pool, so `pnpm db:reset` after |
 
 A4 runs every suite **twice** — the second pass is the idempotency proof, and
 a suite that asserts nothing is reported as a failure rather than a pass.
@@ -375,6 +376,67 @@ One row per member per day, no duplicates.
 
 ---
 
+### N · Money out — payouts and refunds (F5.8, F5.9)
+
+The loop that was missing. Run these in order; they mutate the database, so
+`pnpm db:reset` when you are done.
+
+| ID | Login | Do this | Expect |
+|---|---|---|---|
+| **T81** | — | Finish a pool (command below) | No error |
+| **T82** | avanish | Wallet | *"₹1,971 is waiting for you — we just need a UPI ID to send it to. Nothing is lost."* Not styled as a failure |
+| **T83** | avanish | Lifetime block | **Won is still ₹0** — the money is queued, not received |
+| **T84** | avanish | Ledger | *Winnings · 75 Hard Boyz · **SCHEDULED** · +₹1,971*, and a *Platform fee · −₹124* |
+| **T85** | avanish | **Add your UPI ID** → `nonsense` | Refused: "That doesn't look like a UPI ID" |
+| **T86** | avanish | Enter `avanish@ybl` → Save | Card becomes *"Where your winnings go"* with the handle marked DEFAULT |
+| **T87** | — | Run the worker (below) | `{"ready": 1, "awaiting_destination": 0}` |
+| **T88** | avanish | Reload Wallet | **Won ₹1,971**, Net **+₹1,472**, win rate **100%**, ledger row **SETTLED** with a UTR |
+
+```bash
+docker exec -i supabase_db_CONQR psql -U postgres -d postgres -c "select public.complete_pool('900d0001-0000-4000-a000-000000000001','ended',(now() at time zone 'Asia/Kolkata')::date);"
+```
+
+```bash
+docker exec -i supabase_db_CONQR psql -U postgres -d postgres -c "select public.disburse_payouts(20);"
+```
+
+**T89 — the books balance.** The assertion that matters most: everything that
+left the pot is accounted for, to the paisa.
+
+```bash
+docker exec -i supabase_db_CONQR psql -U postgres -d postgres -c "select p.name, p.total_pot, coalesce(sum(r.net_amount),0) paid, (select coalesce(sum(t.amount),0) from public.transactions t where t.pool_id=p.id and t.transaction_type='platform_fee') fee_plus_gst from public.pools p join public.pool_results r on r.pool_id=p.id group by p.id, p.name, p.total_pot;"
+```
+
+`paid + fee_plus_gst` must equal `total_pot` exactly.
+
+**T90 — the quote equals the payment.** While a pool is still running, the
+wallet's estimate comes from the same function that settles it:
+
+```bash
+docker exec -i supabase_db_CONQR psql -U postgres -d postgres -c "select user_id, net_amount from public.compute_pool_payouts('900d0003-0000-4000-a000-000000000003');"
+```
+
+**T91 — losers are told plainly.** Log in as `9800000003` (rahul) after T81
+and open the pool: his result is recorded with a rank and a reason, and he is
+paid nothing.
+
+**T92 — refunds.** A pool cancelled for being short of members returns every
+rupee, with no fee:
+
+```bash
+docker exec -i supabase_db_CONQR psql -U postgres -d postgres -c "select public.refund_pool('900d0002-0000-4000-a000-000000000002','not_enough_members');" -c "select transaction_type, status, amount from public.transactions where pool_id='900d0002-0000-4000-a000-000000000002';"
+```
+
+There must be **no** `platform_fee` row, and any pending fine must now read
+`written_off`.
+
+**T93 — a member cannot move money.** All of these must be refused over REST
+(covered automatically by `pnpm test:moneyout`): `settle_pool_payouts`,
+`refund_pool`, `disburse_payouts`, `apply_payment_event`,
+`pending_disbursements`.
+
+---
+
 ### M · Cross-cutting
 
 | ID | Do this | Expect |
@@ -395,7 +457,7 @@ each as open.
 | Area | State |
 |---|---|
 | **Real payments** | Razorpay is **simulated**. F5.2/F5.3 are blocked on credentials. The state machine, idempotency and the RBI gate are all real; only the provider is stubbed. |
-| **Payouts & refunds** | F5.8/F5.9 open. Nothing pays a pot out yet, so Wallet "Won" is always ₹0. |
+| **Razorpay Route** | Payouts and refunds work end to end on the simulator; only the real disbursement transport is missing, with F5.2/F5.3. |
 | **NSFW detection** | The *enforcement* is built and tested; **no classifier is wired**. Unconfigured, it is a no-op. |
 | **Explore tab** | A placeholder. F10.x (discovery, spectator, sharing) is open. |
 | **Notification preferences UI** | The rules engine is real; there is no settings screen yet. Prefs are DB-only. |
