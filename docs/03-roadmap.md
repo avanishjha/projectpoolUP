@@ -1,6 +1,6 @@
 # CONQR — Feature Roadmap
 
-**Updated 2026-10-12.** Status is read from `docs/00-implementation-scope.md`, which stays the
+**Updated 2026-12-08.** Status is read from `docs/00-implementation-scope.md`, which stays the
 authoritative checklist. This file adds what the checklist doesn't: sequence, what blocks what,
 and an honest read on what is left before this can take real money from real people.
 
@@ -14,129 +14,143 @@ Legend: **✅ done** · **◑ partial** (shipped with a named gap) · **⏸ bloc
 |---|---|---|---|
 | 0 · Foundation | 7 | 0 | 0 |
 | 1 · Auth & Identity | 3 | 1 | 1 |
-| 2 · Pools | 4 | 2 | 1 |
+| 2 · Pools | 4 | 1 | 2 |
 | 3 · Check-ins | 4 | 0 | 1 |
 | 4 · Feed & Social | 5 | 0 | 1 |
-| 5 · Payments | 3 | 1 | 7 |
-| 6 · CRON Engine | 5 | 0 | 1 |
-| 7 · Wallet | 0 | 0 | 4 |
-| 8 · Notifications | 0 | 0 | 4 |
+| 5 · Payments | 3 | 2 | 6 |
+| 6 · CRON Engine | 6 | 0 | 1 |
+| 7 · Wallet | 2 | 1 | 1 |
+| 8 · Notifications | 1 | 1 | 2 |
 | 9 · Gamification | 0 | 0 | 5 |
 | 10 · Growth & Discovery | 0 | 0 | 6 |
-| 11 · Trust, Safety & Admin | 0 | 0 | 5 |
+| 11 · Trust, Safety & Admin | 2 | 2 | 1 |
 | 12 · Platform Quality | 0 | 0 | 10 |
-| **Total** | **30** | **4** | **48** |
+| **Total** | **37** | **8** | **37** |
 
-**The engine is complete.** Section 6 is effectively finished and section 5's core —
-charging, retries, compliance — runs end to end against a simulator. What remains in
-payments is mostly the real provider integration, which is blocked on credentials, plus
-payouts.
+**305 SQL assertions** across 12 suites, run twice, plus **28 HTTP checks** over storage
+policies and the Edge Function.
+
+---
+
+## The one thing to understand about what is missing
+
+**Money can come in. Nothing can send it back out.**
+
+- `complete_pool` marks the pool and its members completed. It does **not** work out who won.
+- `payout_rule` (`winner_takes_all` / `top_3_split` / `proportional`) is stored on every pool,
+  shown in the UI, and **never used to compute anything**.
+- Nothing anywhere inserts a `payout` transaction. The wallet's payouts filter renders and
+  stays empty by construction.
+- `activate_pools` cancels a pool that is short of members — and **does not refund it**. The
+  code even says so: *"Otherwise cancelled (refunds are F5)."*
+
+So today a 30-day pool ends with ₹2,095 of real member money sitting in the ledger, no winner
+named, and no way to return a cancelled pool's buy-ins. The wallet meanwhile tells people
+*"On today's standing you'd take ₹1,780"* — a promise nothing in the system can keep.
+
+Everything else on this list is a feature. **This is the product not working.**
 
 ---
 
 ## What is built
 
-**The full money loop runs unattended.** Sign in → create or join a pool → pay the buy-in →
-post a camera-only check-in → see it in a live feed → at 23:30 IST the engine judges the day,
-breaks streaks, queues fines, issues the legally required pre-debit notice, and 24h later
-collects the money, growing the pot and marking non-payers delinquent.
+The whole daily loop runs unattended: sign in → create or join → pay the buy-in → post a
+camera-only check-in that the server stamps and hashes → see it in a live feed → at 23:30 IST
+the engine judges the day, breaks streaks, queues fines, issues the legally required
+pre-debit notice, and 24h later collects.
 
-- **✅ Foundation** — `@conqr/authz` (48 capabilities, 7 roles, 3 derived personas), 28
-  migrations, RLS on every table, design system, app shell.
-- **✅ Identity** — phone OTP, profile, JWT `app_roles` claim. ◑ deletion ships; phone change
-  is SRS P1. ⏸ Google/Apple blocked on OAuth credentials (**Apple Sign-In is an App Store
-  requirement** once any social login exists).
-- **✅ Pools** — 4-step wizard, invites + QR + deep links, join with private preview, detail
-  with a ranked leaderboard, and a **start-readiness warning** so a pool can no longer be
-  cancelled silently for being short of members.
-- **✅ Check-ins** — camera-only, liveness prompts, compression, private-bucket upload,
-  same-day replace, **gated on the buy-in having settled** (free pools excepted).
-- **✅ Feed & Social** — unified feed of check-ins + engine events, reactions, threaded
-  comments, reporting with auto-flag at 3.
-- **✅ The engine (F6.1, 6.2, 6.4, 6.5, 6.7)** — four layers of idempotency, per-pool crash
-  isolation, pot always recomputed as SUM, plus a watchdog and an outbound dead-man's switch.
-- **✅ Money (F5.1, 5.4, 5.5, 5.7)** — provider-agnostic payment layer, the fine charger,
-  the 6h/24h/72h retry ladder, delinquency, and RBI pre-debit notices.
-
-**118 assertions** across six SQL suites, run against a live database.
+- **✅ Foundation** — `@conqr/authz` (capabilities, roles, derived personas), 37 migrations,
+  RLS on every table, design system, app shell.
+- **✅ Identity** — phone OTP, profile, JWT `app_roles` claim. ◑ deletion ships.
+- **✅ Pools** — 4-step wizard, invites + deep links, join with preview, detail with a ranked
+  leaderboard and start-readiness warning.
+- **✅ Check-ins** — camera-only, **server-issued** liveness challenge, server-owned deadline
+  and window, rate limits, gated on a settled buy-in.
+- **✅ Feed & Social** — unified feed, reactions, threaded comments, reporting with auto-flag.
+- **✅ The engine** — four layers of idempotency, per-pool crash isolation, pot always
+  recomputed as SUM, a watchdog and an outbound dead-man's switch.
+- **✅ Money in** — provider-agnostic layer on a simulator, fine charger, 6h/24h/72h retry
+  ladder, delinquency, manual Pay Now, RBI pre-debit notices.
+- **✅ Wallet** — a statement, not a balance. No add-money anywhere, because holding customer
+  funds is a PPI needing an RBI licence.
+- **✅ Anti-cheat** — server watermark, raw SHA-256, perceptual hash, strike ledger with
+  suspension.
+- **✅ Moderation** — queue, 24h dispute, 48h review, verdicts, false-reporter suspension.
 
 ---
 
-## Phase 1 — Connect the real provider
+## Tier 0 — the product does not work without these
 
-Everything here is **blocked on Razorpay credentials**, and all of it has a working
-simulated equivalent today. Swapping in the real provider is a credentials + transport
-change, not a rewrite: the signature scheme, state machine, retry ladder and compliance gate
-are already real code under test.
-
-| | Item | Note |
+| | Item | Why it is here |
 |---|---|---|
-| ⏸ | **F5.1** real keys + webhook Edge Function | A thin HTTPS shell over `apply_payment_event`. The logic is done. |
-| ⏸ | **F5.2** Buy-in via Checkout | Replaces the simulator sheet. |
-| ⏸ | **F5.3** UPI Autopay mandate | The riskiest integration left. Registration, in-app approval, failure modes, cancellation. |
-| ○ | **F5.6** Manual "Pay Now" | **Not blocked — do this next.** A fine with no mandate or exhausted retries currently has no user-facing way to clear it, and clearing it is what lifts delinquency. |
-| ○ | **F5.8** Payouts | Razorpay Route, all 3 payout rules. Pools complete without paying out. |
-| ○ | **F5.9** Refunds | Cancelled pools; mandates cancelled. |
-| ○ | **F5.10/5.11** GST invoices, reconciliation | |
+| ○ | **F5.8 Payouts** | Nothing determines a winner and nothing pays one. The single largest gap in the product. |
+| ○ | **F5.9 Refunds** | A pool cancelled for being short of members keeps everyone's money. |
+| ⏸ | **F5.2 Buy-in via Checkout** | Blocked on Razorpay credentials. Until then no real rupee moves. |
+| ⏸ | **F5.3 UPI Autopay mandate** | Blocked, and the riskiest integration left: registration, in-app approval, failure modes, cancellation. |
 
-**Before any live provider:** set `requires_pre_debit_notice` (enforced by trigger), configure
-the heartbeat URLs (runbook §4), and **revoke `simulate_payment` from `authenticated`** — it
-is guarded by the `is_live` flag today, but that should not be the only thing standing between
-a user and free money.
+F5.8 and F5.9 are **not blocked** — the payout *rules* and refund *logic* can be written,
+tested and settled through the existing simulator exactly as the buy-in was. Only the final
+transport (Razorpay Route) needs credentials. There is no reason to wait.
 
 ---
 
-## Phase 2 — Give the engine a voice
+## Tier 1 — cannot legally or safely launch without these
 
-The engine works and is completely silent. It already queues `pre_debit` notification rows
-that nothing delivers.
-
-| | Item | Note |
+| | Item | Why |
 |---|---|---|
-| ○ | **F6.3** send-reminders | 3h push, 1h final warning, quiet hours, caps. The recipient list is already derivable. |
-| ○ | **F8.1–8.4** Notifications | Expo Push, WhatsApp for the final warning, preferences, deep links. **The lock-screen / Live Activity work lands here** — notification actions work on the current stack; Live Activities need the dev build. |
-| ○ | **F7.1–7.4** Wallet | Balance, history, payout method. Users cannot see their own money. |
-| ◑ | **F2.6** Pool lifecycle | Activation and auto-complete done; 48h pending window and cancellation refunds open. |
+| ○ | **F12.9 Compliance** | DPDP consent, data localisation, breach SOP, 18+ gate. Terms and Privacy are currently a toast saying "coming soon". |
+| ○ | **F5.10 GST invoices** | A platform fee is already being computed. Charging it without an invoice is not optional. |
+| ○ | **F5.11 Reconciliation** | Daily settlement vs ledger, UTR tracking. You must be able to prove the books. |
+| ○ | **F11.5 Abuse limits** | No pool-creation rate limit, no cap on active pools. Trivially abusable today. |
+| ○ | **F12.1 Security hardening** | Rate limiting, secrets audit, webhook replay protection. |
+| ○ | **F12.7 Error monitoring** | Sentry on app and Edge Functions. Without it, a production failure is invisible. |
+
+Also on the pre-launch checklist, already written down in
+[05-e2e-test-plan.md](05-e2e-test-plan.md) §5: revoke `simulate_payment` from
+`authenticated`, set `requires_pre_debit_notice` before `is_live`, configure the heartbeat
+URLs, point the watermark sweeper at the deployed function.
 
 ---
 
-## Phase 3 — Safe to put in front of strangers
+## Tier 2 — the product feels broken without these
 
-| | Item | Note |
+| | Item | Why |
 |---|---|---|
-| ○ | **F11.1–11.5** Trust, Safety & Admin | F4.6 is producing flagged check-ins **right now** and no interface reviews them. Capabilities exist in authz; no UI does. |
-| ○ | **F12.1–12.10** Platform Quality | Crash reporting, analytics, legal pages, store assets, accessibility (incl. F3.1's prompt-off mode). |
-| ○ | **F2.7** Free pools (₹0) | The buy-in gate already treats them correctly; the dedicated flow is not built. Also the safest pre-payments onboarding. |
-| ⏸ | **F1.2** Apple Sign-In | App Store requirement. |
-| ○ | **F6.6** cleanup-images | 90-day retention; storage cost and a privacy commitment. |
+| ○ | **F3.4 Offline queue** | India, 4G. Losing a day — and being fined — because the network dropped is the worst failure this app can have. |
+| ○ | **F2.6 Pool lifecycle** | 48h pending window with reminders, cancellation penalties. Overlaps F5.9. |
+| ○ | **F9.1 XP engine** + **F9.3 Streaks UX** | XP already accrues and there is no screen for it. Streaks exist with no progression or milestone moment. |
+| ○ | **F12.2 Offline & error handling** | Global error boundaries, retry policies, rollback on failed optimistic updates. |
+| ○ | **F12.3 Performance** | Cold start under 3s on a 3GB phone; feed under 2s. Untested against the target device. |
+| ○ | **F12.4 Accessibility** | Screen-reader labels, touch targets, reduced motion, a liveness accessibility mode. |
+| ○ | **F12.6 Analytics** | No funnel instrumentation, so no way to know what is going wrong. |
+| ◑ | **F11.2 NSFW classifier** | Enforcement is built and tested; no model is wired. |
+| ◑ | **F11.4 Financial dashboard** | The moderation half is done. GMV, fees, outstanding fines, delinquents are not. |
+| ○ | **F6.6 cleanup-images** | 90-day retention. A storage bill, not a bug — until it is. |
+| ○ | **F2.7 Free pools** | A separate, Razorpay-free flow. The gate already handles ₹0 pools; the flow does not exist. |
 
 ---
 
-## Phase 4 — Make it spread
+## Tier 3 — growth, after launch
 
-Nothing here blocks launch. **F9 gamification is cheaper than it looks** — the `xp_events`
-ledger has been accumulating since F6.1, and the engine already honours shields and freezes.
+Section 9 (badges, power-ups, seasons), section 10 (Explore, spectator mode, referrals,
+share cards, creator platform, CONQR Pro), **F8.3 WhatsApp**, **F4.5 pot ticker**,
+**F7.3 payment methods**, **F12.5 localisation**, **F12.10 deployment pipeline**.
 
-F9 XP/badges/power-ups/seasons · F10 public pools, Explore, spectators, share cards,
-referrals · F3.4 offline queue · F4.5 pot ticker.
+**F1.2 Google / Apple Sign-In** sits here with one caveat worth remembering: once *any* social
+login exists, **Apple Sign-In becomes an App Store requirement**. Adding Google alone is not
+an option.
 
 ---
 
-## Critical path
+## Two scope lines that contradict a product ruling
 
-**F5.6 manual pay → Razorpay credentials → F5.2/F5.3 → F5.8 payouts → F6.3/F8 → F11 → launch.**
+Hinglish copy was ruled out on 2026-10-06, but three open items still specify it:
 
-F5.6 is first because it is the only Phase 1 item not blocked, and it closes a real hole:
-today a user can be made delinquent with no way to pay their way out.
+- **F8.3** — "Hinglish copy catalog"
+- **F8.4** — "all Hinglish notification strings from spec §9/§10"
+- **F12.5** — "EN + HI (Hinglish voice)"
 
-## The honest risks
-
-1. **UPI Autopay mandates are the hardest thing left.** Budget more than feels reasonable.
-2. **Nothing has touched real money.** Every Phase 1 estimate is softer than the ones for
-   work already verified.
-3. **Heartbeat URLs are unconfigured.** The watchdog catches a single stalled job; only the
-   external switch catches pg_cron dying. Runbook §4, and it is a production step.
-4. **Enabling the RBI gate delays every fine by 24h.** That is the rule, not a setting. The
-   product copy must say "charged tomorrow", not "charged tonight".
-5. **Retries reuse their original pre-debit notice.** A stricter reading would require a
-   notice per debit attempt — confirm with the payment partner.
+These were written from the original spec and have not been revisited since the ruling.
+F8.4 should be rewritten as an English catalog; F12.5 needs a decision on whether Hindi is a
+real target language or whether the app is English-only. Flagged rather than silently
+changed, because it is a product call.
